@@ -1,0 +1,87 @@
+use nalgebra::Vector3;
+use crate::primitives;
+use crate::csg;
+
+/// Trait for any object that can evaluate a signed distance.
+pub trait Sdf: Send + Sync {
+    fn evaluate(&self, point: Vector3<f64>) -> f64;
+}
+
+pub struct Sphere {
+    pub center: Vector3<f64>,
+    pub radius: f64,
+}
+
+impl Sphere {
+    pub fn new(center: Vector3<f64>, radius: f64) -> Self {
+        Self { center, radius }
+    }
+}
+
+impl Sdf for Sphere {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        primitives::sdf_sphere(point, self.center, self.radius)
+    }
+}
+
+pub struct Box3 {
+    pub center: Vector3<f64>,
+    pub half_extents: Vector3<f64>,
+}
+
+impl Box3 {
+    pub fn new(center: Vector3<f64>, half_extents: Vector3<f64>) -> Self {
+        Self { center, half_extents }
+    }
+}
+
+impl Sdf for Box3 {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        primitives::sdf_box(point, self.center, self.half_extents)
+    }
+}
+
+pub struct Union<A: Sdf, B: Sdf> {
+    pub a: A,
+    pub b: B,
+}
+
+impl<A: Sdf, B: Sdf> Union<A, B> {
+    pub fn new(a: A, b: B) -> Self { Self { a, b } }
+}
+
+impl<A: Sdf, B: Sdf> Sdf for Union<A, B> {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        csg::union(self.a.evaluate(point), self.b.evaluate(point))
+    }
+}
+
+pub struct Intersection<A: Sdf, B: Sdf> {
+    pub a: A,
+    pub b: B,
+}
+
+impl<A: Sdf, B: Sdf> Intersection<A, B> {
+    pub fn new(a: A, b: B) -> Self { Self { a, b } }
+}
+
+impl<A: Sdf, B: Sdf> Sdf for Intersection<A, B> {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        csg::intersection(self.a.evaluate(point), self.b.evaluate(point))
+    }
+}
+
+pub struct Difference<A: Sdf, B: Sdf> {
+    pub a: A,
+    pub b: B,
+}
+
+impl<A: Sdf, B: Sdf> Difference<A, B> {
+    pub fn new(a: A, b: B) -> Self { Self { a, b } }
+}
+
+impl<A: Sdf, B: Sdf> Sdf for Difference<A, B> {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        csg::difference(self.a.evaluate(point), self.b.evaluate(point))
+    }
+}
