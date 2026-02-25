@@ -10,9 +10,28 @@ pub fn order0<S: Sdf + 'static>(section: S) -> TransportShape {
     }
 }
 
+/// Compute the SDF for a rounded disc (a disc with spherical caps).
+///
+/// Given the 2D cross-section distance and the axial distance from the
+/// cross-section plane, returns a proper distance value that smoothly
+/// blends the radial and axial components. Each sample creates a disc
+/// whose influence zone is bounded by the section radius, ensuring
+/// adjacent discs overlap to form a continuous tube.
+#[inline]
+fn disc_sdf(d_cross: f64, local_z: f64) -> f64 {
+    // Standard rounded-box distance formulation applied to a disc:
+    // - Outside radially (d_cross > 0): Euclidean distance from disc edge
+    // - Inside radially (d_cross < 0): linear blend of axial and radial
+    let outside = d_cross.max(0.0);
+    (outside * outside + local_z * local_z).sqrt() + d_cross.min(0.0)
+}
+
 /// Order 1: Rigid transport with scaling.
 /// Circle of `section_radius` swept along path with `scale_fn(t)` applied uniformly.
 /// Produces cones (scale linear), cylinders (scale constant), etc.
+///
+/// Each path sample creates a "rounded disc" of radius `section_radius * scale(t)`.
+/// The swept surface is the union (min) of all discs.
 pub fn order1<P: Path + 'static>(
     path: P,
     section_radius: f64,
@@ -22,11 +41,6 @@ pub fn order1<P: Path + 'static>(
     TransportShape {
         eval: Box::new(move |point| {
             let mut min_dist = f64::MAX;
-
-            // Precompute constants outside the sample loop
-            let half_step = 0.5 / samples as f64;
-            let path_len = (path.point(1.0) - path.point(0.0)).norm();
-            let axial_extent = half_step * path_len;
 
             for i in 0..=samples {
                 let t = i as f64 / samples as f64;
@@ -41,27 +55,19 @@ pub fn order1<P: Path + 'static>(
                 let tangent = path.tangent(t);
                 let frame = FrenetFrame::from_tangent(tangent);
 
-                // Project offset onto the frame's cross-section plane
+                // Decompose offset into cross-section plane and axial components
                 let local_x = offset.dot(&frame.normal);
                 let local_y = offset.dot(&frame.binormal);
                 let local_z = offset.dot(&frame.tangent);
 
-                // Distance in the cross-section plane, scaled
+                // Cross-section distance: how far from the scaled circle edge
                 let radial = (local_x * local_x + local_y * local_y).sqrt();
-                let d = radial / scale - section_radius;
+                let d_cross = radial - section_radius * scale;
 
-                let capped = if local_z.abs() > axial_extent {
-                    let axial_d = local_z.abs() - axial_extent;
-                    if d > 0.0 {
-                        (d * d + axial_d * axial_d).sqrt()
-                    } else {
-                        d.max(axial_d)
-                    }
-                } else {
-                    d
-                };
+                // Combine into a rounded disc SDF
+                let d = disc_sdf(d_cross, local_z);
 
-                min_dist = min_dist.min(capped);
+                min_dist = min_dist.min(d);
             }
 
             min_dist
@@ -109,7 +115,7 @@ pub fn order3<P: Path + 'static>(
                 let tangent = path.tangent(t);
                 let frame = FrenetFrame::from_tangent(tangent);
 
-                // Project onto cross-section plane
+                // Decompose offset
                 let local_x = offset.dot(&frame.normal);
                 let local_y = offset.dot(&frame.binormal);
                 let local_z = offset.dot(&frame.tangent);
@@ -120,28 +126,14 @@ pub fn order3<P: Path + 'static>(
                 let twisted_x = local_x * cos_tw - local_y * sin_tw;
                 let twisted_y = local_x * sin_tw + local_y * cos_tw;
 
-                // Evaluate scaled section distance
+                // Cross-section distance with scale
                 let radial = (twisted_x * twisted_x + twisted_y * twisted_y).sqrt();
-                let d = radial / scale - section_radius;
+                let d_cross = radial - section_radius * scale;
 
-                // Blend with axial distance — use local step length for curved paths
-                let t0 = ((i as f64 - 0.5) / samples as f64).max(0.0);
-                let t1 = ((i as f64 + 0.5) / samples as f64).min(1.0);
-                let path_len = (path.point(t1) - path.point(t0)).norm();
-                let axial_extent = path_len * 0.5;
+                // Combine into rounded disc SDF
+                let d = disc_sdf(d_cross, local_z);
 
-                let capped = if local_z.abs() > axial_extent {
-                    let axial_d = local_z.abs() - axial_extent;
-                    if d > 0.0 {
-                        (d * d + axial_d * axial_d).sqrt()
-                    } else {
-                        d.max(axial_d)
-                    }
-                } else {
-                    d
-                };
-
-                min_dist = min_dist.min(capped);
+                min_dist = min_dist.min(d);
             }
 
             min_dist
