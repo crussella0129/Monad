@@ -142,9 +142,13 @@ pub fn extract_mesh(
         let pz = bbox_min.z + raw_vertices[base + 2] as f64 * bbox_size.z;
         vertices.push(Vector3::new(px, py, pz));
 
-        let nx = raw_vertices[base + 3] as f64;
-        let ny = raw_vertices[base + 4] as f64;
-        let nz = raw_vertices[base + 5] as f64;
+        // The isosurface crate computes normals via central differences in [0,1]
+        // coordinate space. Since our SDF maps [0,1] → world space non-uniformly
+        // (when the bounding box isn't a cube), the gradient needs to be divided
+        // by the bounding box size per axis to get the correct world-space normal.
+        let nx = raw_vertices[base + 3] as f64 / bbox_size.x;
+        let ny = raw_vertices[base + 4] as f64 / bbox_size.y;
+        let nz = raw_vertices[base + 5] as f64 / bbox_size.z;
         let normal = Vector3::new(nx, ny, nz);
         let len = normal.norm();
         if len > 1e-10 {

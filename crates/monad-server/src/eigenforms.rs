@@ -24,12 +24,13 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
         }
         1 => {
             let path = LinePath::new(Vector3::zeros(), Vector3::new(0.0, 0.0, 30.0));
-            let shape = order1(path, 12.0, |t| 1.0 - t, 64);
+            // Scale clamps at 0.01 to avoid a degenerate tip singularity
+            let shape = order1(path, 12.0, |t| (1.0 - t).max(0.01), 64);
             let mesh = extract_mesh(
                 &shape,
                 Vector3::new(-14.0, -14.0, -2.0),
                 Vector3::new(14.0, 14.0, 32.0),
-                48,
+                80,
             );
             EigenformResult { name: "Cone (Order 1)".into(), order: 1, mesh }
         }
@@ -40,7 +41,7 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
                 &shape,
                 Vector3::new(-20.0, -20.0, -4.0),
                 Vector3::new(20.0, 20.0, 28.0),
-                48,
+                80,
             );
             EigenformResult { name: "Helix (Order 2)".into(), order: 2, mesh }
         }
@@ -55,7 +56,7 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
                 &shape,
                 Vector3::new(-25.0, -25.0, -5.0),
                 Vector3::new(25.0, 25.0, 45.0),
-                48,
+                80,
             );
             EigenformResult { name: "Horn (Order 3)".into(), order: 3, mesh }
         }
