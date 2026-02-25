@@ -18,6 +18,39 @@ pub fn sdf_box(point: Vector3<f64>, center: Vector3<f64>, half_extents: Vector3<
 /// Signed distance to a capped cylinder.
 /// `base` is the center of the bottom cap, `axis` is the unit direction,
 /// `radius` is the cross-section radius, `height` is the length along axis.
+/// Exact signed distance to a capped cone (or truncated cone).
+///
+/// Connects two circles: one centered at `a` with radius `ra`, and another
+/// at `b` with radius `rb`. For a sharp cone, set `rb = 0`. Handles the
+/// base caps, tip, and conical wall correctly with no approximation.
+///
+/// Based on Inigo Quilez's exact capped cone SDF.
+pub fn sdf_capped_cone(
+    point: Vector3<f64>,
+    a: Vector3<f64>,
+    b: Vector3<f64>,
+    ra: f64,
+    rb: f64,
+) -> f64 {
+    let rba = rb - ra;
+    let ba = b - a;
+    let baba = ba.dot(&ba);
+    let pa = point - a;
+    let papa = pa.dot(&pa);
+    let paba = pa.dot(&ba) / baba;
+    let x = (papa - paba * paba * baba).max(0.0).sqrt();
+    let cax = (x - if paba < 0.5 { ra } else { rb }).max(0.0);
+    let cay = (paba - 0.5).abs() - 0.5;
+    let k = rba * rba + baba;
+    let f = ((rba * (x - ra) + paba * baba) / k).clamp(0.0, 1.0);
+    let cbx = x - ra - f * rba;
+    let cby = paba - f;
+    let s = if cbx < 0.0 && cay < 0.0 { -1.0 } else { 1.0 };
+    s * (cax * cax + cay * cay * baba)
+        .min(cbx * cbx + cby * cby * baba)
+        .sqrt()
+}
+
 pub fn sdf_cylinder(
     point: Vector3<f64>,
     base: Vector3<f64>,

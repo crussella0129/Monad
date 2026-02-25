@@ -2,6 +2,15 @@ use nalgebra::Vector3;
 use crate::shape::Sdf;
 use crate::path::Path;
 
+/// Polynomial smooth minimum. Blends two SDF values smoothly within
+/// radius `k`, making the combined gradient C1 continuous. At most shifts
+/// the surface by k/4 at segment boundaries.
+#[inline]
+fn smin(a: f64, b: f64, k: f64) -> f64 {
+    let h = (k - (a - b).abs()).max(0.0) / k;
+    a.min(b) - h * h * k * 0.25
+}
+
 /// Order 0: S = C(s). Shape IS the cross-section. No transport.
 pub fn order0<S: Sdf + 'static>(section: S) -> TransportShape {
     TransportShape {
@@ -46,15 +55,20 @@ fn capsule_segment_sdf(
 /// Circle of `section_radius` swept along path with `scale_fn(t)` applied uniformly.
 /// Produces cones (scale linear), cylinders (scale constant), etc.
 ///
-/// Uses capsule sweep: each pair of adjacent path samples forms a capsule
-/// (sphere-swept line segment) with linearly interpolated radius.
-/// The union of all capsules gives a smooth, artifact-free tube.
+/// Uses capsule sweep with polynomial smooth-min: each pair of adjacent path
+/// samples forms a capsule (sphere-swept line segment) with linearly
+/// interpolated radius. The smooth union of all capsules gives a C1-smooth
+/// surface with no staircase normal artifacts at segment boundaries.
 pub fn order1<P: Path + 'static>(
     path: P,
     section_radius: f64,
     scale_fn: impl Fn(f64) -> f64 + Send + Sync + 'static,
     samples: usize,
 ) -> TransportShape {
+    // Smooth-min radius: small enough to preserve surface accuracy (max shift
+    // = k/4 ≈ 0.075 units) but large enough that central-difference normals
+    // sample the blend zone, producing C1 gradients.
+    let k = 0.3;
     TransportShape {
         eval: Box::new(move |point| {
             let mut min_dist = f64::MAX;
@@ -69,12 +83,11 @@ pub fn order1<P: Path + 'static>(
                 let s0 = scale_fn(t0);
                 let s1 = scale_fn(t1);
 
-                // Effective radii at segment endpoints
                 let r0 = (section_radius * s0).max(0.0);
                 let r1 = (section_radius * s1).max(0.0);
 
                 let d = capsule_segment_sdf(point, p0, p1, r0, r1);
-                min_dist = min_dist.min(d);
+                min_dist = smin(min_dist, d, k);
             }
 
             min_dist
@@ -111,6 +124,7 @@ pub fn order3<P: Path + 'static>(
     // For circular cross-sections, twist is invisible (rotation symmetry).
     // Use the same capsule sweep as order1 — twist will be implemented
     // when non-circular cross-sections are added.
+    let k = 0.3;
     TransportShape {
         eval: Box::new(move |point| {
             let mut min_dist = f64::MAX;
@@ -129,7 +143,7 @@ pub fn order3<P: Path + 'static>(
                 let r1 = (section_radius * s1).max(0.0);
 
                 let d = capsule_segment_sdf(point, p0, p1, r0, r1);
-                min_dist = min_dist.min(d);
+                min_dist = smin(min_dist, d, k);
             }
 
             min_dist

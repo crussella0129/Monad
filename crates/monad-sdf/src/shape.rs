@@ -41,6 +41,27 @@ impl Sdf for Box3 {
     }
 }
 
+/// Exact capped cone (or truncated cone). Flat base at `a` with radius `ra`,
+/// tip/cap at `b` with radius `rb`. Set `rb = 0` for a sharp cone.
+pub struct CappedCone {
+    pub a: Vector3<f64>,
+    pub b: Vector3<f64>,
+    pub ra: f64,
+    pub rb: f64,
+}
+
+impl CappedCone {
+    pub fn new(a: Vector3<f64>, b: Vector3<f64>, ra: f64, rb: f64) -> Self {
+        Self { a, b, ra, rb }
+    }
+}
+
+impl Sdf for CappedCone {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        primitives::sdf_capped_cone(point, self.a, self.b, self.ra, self.rb)
+    }
+}
+
 pub struct Union<A: Sdf, B: Sdf> {
     pub a: A,
     pub b: B,

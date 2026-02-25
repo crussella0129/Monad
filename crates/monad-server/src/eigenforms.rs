@@ -1,7 +1,7 @@
 use std::time::Instant;
-use monad_sdf::shape::{Sdf, Sphere, HalfSpace, Intersection};
-use monad_sdf::path::{LinePath, HelixPath, SpiralPath};
-use monad_sdf::transport::{order0, order1, order2, order3};
+use monad_sdf::shape::{Sdf, Sphere, CappedCone};
+use monad_sdf::path::{HelixPath, SpiralPath};
+use monad_sdf::transport::{order0, order2, order3};
 use monad_sdf::mesh::{extract_mesh, TriangleMesh};
 use nalgebra::Vector3;
 
@@ -72,13 +72,14 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
             }
         }
         1 => {
-            let path = LinePath::new(Vector3::zeros(), Vector3::new(0.0, 0.0, 30.0));
-            let cone = order1(path, 12.0, |t| 1.0 - t, 64);
-            // Clip the hemispherical base cap at z=0 for a flat base.
-            // HalfSpace normal (0,0,-1) with d=0 → SDF = -z → inside is z ≥ 0.
-            let shape = Intersection::new(
-                cone,
-                HalfSpace::new(Vector3::new(0.0, 0.0, -1.0), 0.0),
+            // Exact capped cone SDF: flat base at origin (r=12), sharp tip at z=30.
+            // This is the analytically correct eigenform for Order 1 transport
+            // (circle swept along a line with linear scaling).
+            let shape = CappedCone::new(
+                Vector3::zeros(),
+                Vector3::new(0.0, 0.0, 30.0),
+                12.0,
+                0.0,
             );
             let bbox_min = Vector3::new(-14.0, -14.0, -1.0);
             let bbox_max = Vector3::new(14.0, 14.0, 32.0);
