@@ -46,19 +46,19 @@ impl Path for LinePath {
 pub struct HelixPath {
     pub radius: f64,
     pub pitch: f64,
-    pub turns: usize,
+    pub turns: f64,
 }
 
 impl HelixPath {
-    pub fn new(radius: f64, pitch: f64, turns: usize) -> Self {
+    pub fn new(radius: f64, pitch: f64, turns: f64) -> Self {
         Self { radius, pitch, turns }
     }
 }
 
 impl Path for HelixPath {
     fn point(&self, t: f64) -> Vector3<f64> {
-        let angle = t * 2.0 * PI * self.turns as f64;
-        let height = t * self.pitch * self.turns as f64;
+        let angle = t * 2.0 * PI * self.turns;
+        let height = t * self.pitch * self.turns;
         Vector3::new(
             self.radius * angle.cos(),
             self.radius * angle.sin(),
@@ -72,14 +72,14 @@ impl Path for HelixPath {
 pub struct SpiralPath {
     radius_fn: Box<dyn Fn(f64) -> f64 + Send + Sync>,
     height_fn: Box<dyn Fn(f64) -> f64 + Send + Sync>,
-    turns: usize,
+    turns: f64,
 }
 
 impl SpiralPath {
     pub fn new(
         radius_fn: impl Fn(f64) -> f64 + Send + Sync + 'static,
         height_fn: impl Fn(f64) -> f64 + Send + Sync + 'static,
-        turns: usize,
+        turns: f64,
     ) -> Self {
         Self {
             radius_fn: Box::new(radius_fn),
@@ -91,7 +91,7 @@ impl SpiralPath {
 
 impl Path for SpiralPath {
     fn point(&self, t: f64) -> Vector3<f64> {
-        let angle = t * 2.0 * PI * self.turns as f64;
+        let angle = t * 2.0 * PI * self.turns;
         let r = (self.radius_fn)(t);
         let h = (self.height_fn)(t);
         Vector3::new(r * angle.cos(), r * angle.sin(), h)

@@ -29,7 +29,7 @@ fn line_path_tangent_is_constant() {
 
 #[test]
 fn helix_path_start_on_circle() {
-    let helix = HelixPath::new(10.0, 5.0, 3);
+    let helix = HelixPath::new(10.0, 5.0, 3.0);
     let start = helix.point(0.0);
     // At t=0, helix starts at (radius, 0, 0)
     assert_relative_eq!(start.x, 10.0, epsilon = 1e-6);
@@ -39,7 +39,7 @@ fn helix_path_start_on_circle() {
 
 #[test]
 fn helix_path_rises_linearly() {
-    let helix = HelixPath::new(10.0, 5.0, 2);
+    let helix = HelixPath::new(10.0, 5.0, 2.0);
     let end = helix.point(1.0);
     // Total height = pitch * turns = 5 * 2 = 10
     assert_relative_eq!(end.z, 10.0, epsilon = 1e-6);
@@ -50,9 +50,25 @@ fn spiral_path_radius_decreases() {
     let spiral = SpiralPath::new(
         |t| 20.0 * (1.0 - t),  // radius decreases from 20 to 0
         |t| 50.0 * t,          // height increases from 0 to 50
-        3,
+        3.0,
     );
     let start = spiral.point(0.0);
     let end = spiral.point(1.0);
     assert!(start.x.abs() > end.x.abs() + end.y.abs());
+}
+
+#[test]
+fn helix_tangent_is_unit_length() {
+    let helix = HelixPath::new(10.0, 5.0, 3.0);
+    for &t in &[0.0, 0.25, 0.5, 0.75, 1.0] {
+        let tan = helix.tangent(t);
+        assert_relative_eq!(tan.norm(), 1.0, epsilon = 1e-4);
+    }
+}
+
+#[test]
+fn helix_tangent_has_positive_z() {
+    let helix = HelixPath::new(10.0, 5.0, 3.0);
+    let tan = helix.tangent(0.5);
+    assert!(tan.z > 0.0, "helix tangent should have upward z component");
 }
