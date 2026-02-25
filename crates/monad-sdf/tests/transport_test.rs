@@ -1,8 +1,8 @@
 use approx::assert_relative_eq;
 use nalgebra::Vector3;
 use monad_sdf::shape::{Sdf, Sphere};
-use monad_sdf::path::{LinePath, HelixPath};
-use monad_sdf::transport::{order0, order1, order2};
+use monad_sdf::path::{LinePath, HelixPath, SpiralPath};
+use monad_sdf::transport::{order0, order1, order2, order3};
 use monad_sdf::mesh::extract_mesh;
 
 #[test]
@@ -65,4 +65,36 @@ fn order2_helix_eigenform() {
         64,
     );
     assert!(mesh.vertices.len() > 100, "Helix mesh should have many vertices");
+}
+
+#[test]
+fn order3_horn_eigenform() {
+    // Order 3 eigenform: Horn — section tapers and rotates along a spiral path
+    let path = SpiralPath::new(
+        |t| 20.0 * (1.0 - t * 0.8),  // Radius decreases
+        |t| 50.0 * t,                  // Height increases
+        2.0,  // NOTE: turns is f64
+    );
+    let section_radius = 8.0;
+    let scale_fn = |t: f64| 1.0 - 0.9 * t;    // Taper to near-point
+    let twist_fn = |t: f64| t * std::f64::consts::PI;  // Half-turn twist
+
+    let shape = order3(path, section_radius, scale_fn, twist_fn, 200);
+
+    // Base of horn should be wide and inside
+    let base = shape.evaluate(Vector3::new(20.0, 0.0, 0.0));
+    assert!(base < 0.0, "Base of horn should be inside, got {base}");
+
+    // Tip should be narrow — point away from path should be outside
+    let near_tip = shape.evaluate(Vector3::new(10.0, 0.0, 45.0));
+    assert!(near_tip > 0.0, "Near tip but offset should be outside, got {near_tip}");
+
+    // Should produce a mesh
+    let mesh = extract_mesh(
+        &shape,
+        Vector3::new(-30.0, -30.0, -5.0),
+        Vector3::new(30.0, 30.0, 55.0),
+        64,
+    );
+    assert!(mesh.vertices.len() > 100, "Horn mesh should have many vertices");
 }
