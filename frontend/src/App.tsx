@@ -1,9 +1,25 @@
+import { useState } from 'react';
 import { Viewport } from './viewport/Viewport';
 import { useMeshWebSocket } from './viewport/useMeshWebSocket';
 
 function App() {
   const { geometry, metadata, connected, requestEigenform } =
     useMeshWebSocket('ws://localhost:3001/ws');
+  const [loading, setLoading] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState<number | null>(null);
+
+  const handleRequest = (order: number) => {
+    setLoading(true);
+    setPendingOrder(order);
+    requestEigenform(order);
+  };
+
+  // Clear loading when we receive new metadata
+  const displayMetadata = metadata;
+  if (loading && metadata && metadata.order === pendingOrder) {
+    // Will clear on next render cycle
+    setTimeout(() => { setLoading(false); setPendingOrder(null); }, 0);
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: '#0a0a1a', color: '#e0e0e0', fontFamily: 'monospace' }}>
@@ -13,9 +29,14 @@ function App() {
         <span style={{ fontSize: '12px', color: connected ? '#4a9' : '#a44' }}>
           {connected ? 'Connected' : 'Disconnected'}
         </span>
-        {metadata && (
+        {loading && (
+          <span style={{ fontSize: '12px', color: '#fa0' }}>
+            Computing mesh...
+          </span>
+        )}
+        {!loading && displayMetadata && (
           <span style={{ fontSize: '12px', color: '#888' }}>
-            {metadata.name} | {metadata.vertices} vertices | {metadata.triangles} triangles
+            {displayMetadata.name} | {displayMetadata.vertices} vertices | {displayMetadata.triangles} triangles
           </span>
         )}
       </div>
@@ -33,7 +54,8 @@ function App() {
           ].map(({ order, name, label }) => (
             <button
               key={order}
-              onClick={() => requestEigenform(order)}
+              onClick={() => handleRequest(order)}
+              disabled={loading}
               style={{
                 display: 'block',
                 width: '100%',
@@ -41,15 +63,17 @@ function App() {
                 marginBottom: '8px',
                 background: metadata?.order === order ? '#1a3a5c' : '#1a1a2e',
                 border: `1px solid ${metadata?.order === order ? '#4a9eff' : '#333'}`,
-                color: '#e0e0e0',
-                cursor: 'pointer',
+                color: loading ? '#666' : '#e0e0e0',
+                cursor: loading ? 'wait' : 'pointer',
                 textAlign: 'left',
                 borderRadius: '4px',
                 fontFamily: 'monospace',
                 fontSize: '12px',
+                opacity: loading && pendingOrder === order ? 0.7 : 1,
               }}
             >
               <strong>{name}</strong>
+              {loading && pendingOrder === order && ' ...'}
               <br />
               <span style={{ color: '#888', fontSize: '10px' }}>{label}</span>
             </button>

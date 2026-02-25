@@ -18,29 +18,29 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
                 &shape,
                 Vector3::new(-12.0, -12.0, -12.0),
                 Vector3::new(12.0, 12.0, 12.0),
-                64,
+                48,
             );
             EigenformResult { name: "Sphere (Order 0)".into(), order: 0, mesh }
         }
         1 => {
             let path = LinePath::new(Vector3::zeros(), Vector3::new(0.0, 0.0, 30.0));
-            let shape = order1(path, 12.0, |t| 1.0 - t, 128);
+            let shape = order1(path, 12.0, |t| 1.0 - t, 64);
             let mesh = extract_mesh(
                 &shape,
                 Vector3::new(-14.0, -14.0, -2.0),
                 Vector3::new(14.0, 14.0, 32.0),
-                64,
+                48,
             );
             EigenformResult { name: "Cone (Order 1)".into(), order: 1, mesh }
         }
         2 => {
             let path = HelixPath::new(15.0, 8.0, 3.0);
-            let shape = order2(path, 2.5, 256);
+            let shape = order2(path, 2.5, 96);
             let mesh = extract_mesh(
                 &shape,
                 Vector3::new(-20.0, -20.0, -4.0),
                 Vector3::new(20.0, 20.0, 28.0),
-                64,
+                48,
             );
             EigenformResult { name: "Helix (Order 2)".into(), order: 2, mesh }
         }
@@ -50,12 +50,12 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
                 |t| 40.0 * t,
                 2.0,
             );
-            let shape = order3(path, 7.0, |t| 1.0 - 0.85 * t, |t| t * std::f64::consts::PI, 256);
+            let shape = order3(path, 7.0, |t| 1.0 - 0.85 * t, |t| t * std::f64::consts::PI, 96);
             let mesh = extract_mesh(
                 &shape,
                 Vector3::new(-25.0, -25.0, -5.0),
                 Vector3::new(25.0, 25.0, 45.0),
-                64,
+                48,
             );
             EigenformResult { name: "Horn (Order 3)".into(), order: 3, mesh }
         }
