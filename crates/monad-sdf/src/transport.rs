@@ -23,6 +23,11 @@ pub fn order1<P: Path + 'static>(
         eval: Box::new(move |point| {
             let mut min_dist = f64::MAX;
 
+            // Precompute constants outside the sample loop
+            let half_step = 0.5 / samples as f64;
+            let path_len = (path.point(1.0) - path.point(0.0)).norm();
+            let axial_extent = half_step * path_len;
+
             for i in 0..=samples {
                 let t = i as f64 / samples as f64;
                 let path_point = path.point(t);
@@ -44,11 +49,6 @@ pub fn order1<P: Path + 'static>(
                 // Distance in the cross-section plane, scaled
                 let radial = (local_x * local_x + local_y * local_y).sqrt();
                 let d = radial / scale - section_radius;
-
-                // Blend with axial distance for smooth result
-                let half_step = 0.5 / samples as f64;
-                let path_len = (path.point(1.0) - path.point(0.0)).norm();
-                let axial_extent = half_step * path_len;
 
                 let capped = if local_z.abs() > axial_extent {
                     let axial_d = local_z.abs() - axial_extent;
