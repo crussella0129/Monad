@@ -56,12 +56,6 @@ export function useMeshWebSocket(url: string) {
         geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
         geo.setIndex(new THREE.BufferAttribute(indices, 1));
 
-        // Recompute vertex normals from mesh topology for consistent lighting.
-        // The backend SDF-gradient normals can have artifacts at capsule
-        // boundaries and non-cubic bounding box edges; mesh-derived normals
-        // are always consistent with face winding order.
-        geo.computeVertexNormals();
-
         setGeometry(geo);
       } else if (typeof event.data === 'string') {
         try {

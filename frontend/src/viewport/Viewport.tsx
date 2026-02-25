@@ -35,15 +35,18 @@ export function Viewport({ geometry }: ViewportProps) {
     containerRef.current.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Lighting
-    const ambient = new THREE.AmbientLight(0x404060, 0.5);
-    scene.add(ambient);
-    const directional = new THREE.DirectionalLight(0xffffff, 1.0);
+    // Lighting: hemisphere for soft global illumination + directional for detail
+    const hemi = new THREE.HemisphereLight(0x6688cc, 0x443355, 0.7);
+    scene.add(hemi);
+    const directional = new THREE.DirectionalLight(0xffffff, 0.9);
     directional.position.set(50, 50, 50);
     scene.add(directional);
-    const fill = new THREE.DirectionalLight(0x8888ff, 0.3);
-    fill.position.set(-30, -10, -30);
+    const fill = new THREE.DirectionalLight(0x8888ff, 0.5);
+    fill.position.set(-30, -20, -30);
     scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xaaaaff, 0.3);
+    rim.position.set(0, -40, 0);
+    scene.add(rim);
 
     // Grid helper
     const grid = new THREE.GridHelper(100, 20, 0x333355, 0x222244);

@@ -71,6 +71,26 @@ impl<A: Sdf, B: Sdf> Sdf for Intersection<A, B> {
     }
 }
 
+/// Half-space SDF: the solid occupies the region behind the plane.
+/// The plane is defined by `normal · p + d = 0` where `normal` points
+/// outward (into empty space). Inside is `normal · p + d < 0`.
+pub struct HalfSpace {
+    pub normal: Vector3<f64>,
+    pub d: f64,
+}
+
+impl HalfSpace {
+    pub fn new(normal: Vector3<f64>, d: f64) -> Self {
+        Self { normal, d }
+    }
+}
+
+impl Sdf for HalfSpace {
+    fn evaluate(&self, point: Vector3<f64>) -> f64 {
+        self.normal.dot(&point) + self.d
+    }
+}
+
 pub struct Difference<A: Sdf, B: Sdf> {
     pub a: A,
     pub b: B,
