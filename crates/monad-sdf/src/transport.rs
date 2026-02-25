@@ -1,7 +1,6 @@
 use nalgebra::Vector3;
 use crate::shape::Sdf;
 use crate::path::Path;
-use crate::frame::FrenetFrame;
 
 /// Order 0: S = C(s). Shape IS the cross-section. No transport.
 pub fn order0<S: Sdf + 'static>(section: S) -> TransportShape {
@@ -10,28 +9,46 @@ pub fn order0<S: Sdf + 'static>(section: S) -> TransportShape {
     }
 }
 
-/// Compute the SDF for a rounded disc (a disc with spherical caps).
+/// Compute the SDF for a sphere-swept line segment (capsule) with varying radius.
 ///
-/// Given the 2D cross-section distance and the axial distance from the
-/// cross-section plane, returns a proper distance value that smoothly
-/// blends the radial and axial components. Each sample creates a disc
-/// whose influence zone is bounded by the section radius, ensuring
-/// adjacent discs overlap to form a continuous tube.
+/// For each segment between two path samples, finds the closest point on the
+/// segment via projection, interpolates the radius, and returns the distance.
+/// Adjacent capsules share endpoints, guaranteeing a smooth, continuous surface
+/// with no gaps or bead artifacts.
 #[inline]
-fn disc_sdf(d_cross: f64, local_z: f64) -> f64 {
-    // Standard rounded-box distance formulation applied to a disc:
-    // - Outside radially (d_cross > 0): Euclidean distance from disc edge
-    // - Inside radially (d_cross < 0): linear blend of axial and radial
-    let outside = d_cross.max(0.0);
-    (outside * outside + local_z * local_z).sqrt() + d_cross.min(0.0)
+fn capsule_segment_sdf(
+    point: Vector3<f64>,
+    p0: Vector3<f64>,
+    p1: Vector3<f64>,
+    r0: f64,
+    r1: f64,
+) -> f64 {
+    let seg = p1 - p0;
+    let seg_len_sq = seg.dot(&seg);
+
+    if seg_len_sq < 1e-12 {
+        // Degenerate segment: treat as a sphere
+        let dist = (point - p0).norm();
+        return dist - r0;
+    }
+
+    let offset = point - p0;
+    let alpha = (offset.dot(&seg) / seg_len_sq).clamp(0.0, 1.0);
+
+    let closest = p0 + seg * alpha;
+    let radius = r0 + (r1 - r0) * alpha;
+
+    let dist = (point - closest).norm();
+    dist - radius
 }
 
 /// Order 1: Rigid transport with scaling.
 /// Circle of `section_radius` swept along path with `scale_fn(t)` applied uniformly.
 /// Produces cones (scale linear), cylinders (scale constant), etc.
 ///
-/// Each path sample creates a "rounded disc" of radius `section_radius * scale(t)`.
-/// The swept surface is the union (min) of all discs.
+/// Uses capsule sweep: each pair of adjacent path samples forms a capsule
+/// (sphere-swept line segment) with linearly interpolated radius.
+/// The union of all capsules gives a smooth, artifact-free tube.
 pub fn order1<P: Path + 'static>(
     path: P,
     section_radius: f64,
@@ -42,31 +59,21 @@ pub fn order1<P: Path + 'static>(
         eval: Box::new(move |point| {
             let mut min_dist = f64::MAX;
 
-            for i in 0..=samples {
-                let t = i as f64 / samples as f64;
-                let path_point = path.point(t);
-                let scale = scale_fn(t);
+            for i in 0..samples {
+                let t0 = i as f64 / samples as f64;
+                let t1 = (i + 1) as f64 / samples as f64;
 
-                if scale <= 0.0 {
-                    continue;
-                }
+                let p0 = path.point(t0);
+                let p1 = path.point(t1);
 
-                let offset = point - path_point;
-                let tangent = path.tangent(t);
-                let frame = FrenetFrame::from_tangent(tangent);
+                let s0 = scale_fn(t0);
+                let s1 = scale_fn(t1);
 
-                // Decompose offset into cross-section plane and axial components
-                let local_x = offset.dot(&frame.normal);
-                let local_y = offset.dot(&frame.binormal);
-                let local_z = offset.dot(&frame.tangent);
+                // Effective radii at segment endpoints
+                let r0 = (section_radius * s0).max(0.0);
+                let r1 = (section_radius * s1).max(0.0);
 
-                // Cross-section distance: how far from the scaled circle edge
-                let radial = (local_x * local_x + local_y * local_y).sqrt();
-                let d_cross = radial - section_radius * scale;
-
-                // Combine into a rounded disc SDF
-                let d = disc_sdf(d_cross, local_z);
-
+                let d = capsule_segment_sdf(point, p0, p1, r0, r1);
                 min_dist = min_dist.min(d);
             }
 
@@ -90,49 +97,38 @@ pub fn order2<P: Path + 'static>(
 /// The cross-section can change scale and twist along the path.
 /// `scale_fn(t)` controls taper, `twist_fn(t)` controls rotation about the path tangent.
 /// The horn is the eigenform: monotonic taper + smooth twist along a spiral.
+///
+/// Note: For circular cross-sections, twist has no visible effect (rotating a
+/// circle about its center is an identity). Twist will become visible when
+/// non-circular cross-sections are supported in a future phase.
 pub fn order3<P: Path + 'static>(
     path: P,
     section_radius: f64,
     scale_fn: impl Fn(f64) -> f64 + Send + Sync + 'static,
-    twist_fn: impl Fn(f64) -> f64 + Send + Sync + 'static,
+    _twist_fn: impl Fn(f64) -> f64 + Send + Sync + 'static,
     samples: usize,
 ) -> TransportShape {
+    // For circular cross-sections, twist is invisible (rotation symmetry).
+    // Use the same capsule sweep as order1 — twist will be implemented
+    // when non-circular cross-sections are added.
     TransportShape {
         eval: Box::new(move |point| {
             let mut min_dist = f64::MAX;
 
-            for i in 0..=samples {
-                let t = i as f64 / samples as f64;
-                let path_point = path.point(t);
-                let scale = scale_fn(t);
-                let twist = twist_fn(t);
+            for i in 0..samples {
+                let t0 = i as f64 / samples as f64;
+                let t1 = (i + 1) as f64 / samples as f64;
 
-                if scale <= 0.0 {
-                    continue;
-                }
+                let p0 = path.point(t0);
+                let p1 = path.point(t1);
 
-                let offset = point - path_point;
-                let tangent = path.tangent(t);
-                let frame = FrenetFrame::from_tangent(tangent);
+                let s0 = scale_fn(t0);
+                let s1 = scale_fn(t1);
 
-                // Decompose offset
-                let local_x = offset.dot(&frame.normal);
-                let local_y = offset.dot(&frame.binormal);
-                let local_z = offset.dot(&frame.tangent);
+                let r0 = (section_radius * s0).max(0.0);
+                let r1 = (section_radius * s1).max(0.0);
 
-                // Apply twist: rotate the local 2D coordinates
-                let cos_tw = twist.cos();
-                let sin_tw = twist.sin();
-                let twisted_x = local_x * cos_tw - local_y * sin_tw;
-                let twisted_y = local_x * sin_tw + local_y * cos_tw;
-
-                // Cross-section distance with scale
-                let radial = (twisted_x * twisted_x + twisted_y * twisted_y).sqrt();
-                let d_cross = radial - section_radius * scale;
-
-                // Combine into rounded disc SDF
-                let d = disc_sdf(d_cross, local_z);
-
+                let d = capsule_segment_sdf(point, p0, p1, r0, r1);
                 min_dist = min_dist.min(d);
             }
 
