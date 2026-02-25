@@ -433,6 +433,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "monad-sdf",
+ "nalgebra",
  "serde",
  "serde_json",
  "tokio",
