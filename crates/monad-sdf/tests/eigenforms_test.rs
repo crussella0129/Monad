@@ -58,8 +58,8 @@ fn eigenform_order3_horn() {
     let shape = order3(path, 7.0, |t| 1.0 - 0.85 * t, |t| t * std::f64::consts::PI, 256);
     let mesh = extract_mesh(
         &shape,
-        Vector3::new(-25.0, -25.0, -5.0),
-        Vector3::new(25.0, 25.0, 45.0),
+        Vector3::new(-29.0, -29.0, -9.0),
+        Vector3::new(29.0, 29.0, 49.0),
         64,
     );
     assert!(mesh.indices.len() / 3 > 200, "Horn should have >200 triangles");

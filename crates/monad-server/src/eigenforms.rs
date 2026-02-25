@@ -1,4 +1,5 @@
-use monad_sdf::shape::Sphere;
+use std::time::Instant;
+use monad_sdf::shape::{Sdf, Sphere};
 use monad_sdf::path::{LinePath, HelixPath, SpiralPath};
 use monad_sdf::transport::{order0, order1, order2, order3};
 use monad_sdf::mesh::{extract_mesh, TriangleMesh};
@@ -10,40 +11,93 @@ pub struct EigenformResult {
     pub mesh: TriangleMesh,
 }
 
+/// Benchmark SDF evaluation speed and choose optimal marching cubes resolution.
+///
+/// Evaluates the SDF on a small 10³ grid within the bounding box, measures
+/// throughput, and selects a resolution that will complete mesh extraction
+/// within the target time budget. Faster hardware automatically gets higher
+/// resolution for better mesh quality.
+fn auto_resolution(
+    shape: &dyn Sdf,
+    bbox_min: Vector3<f64>,
+    bbox_max: Vector3<f64>,
+    target_seconds: f64,
+) -> usize {
+    let bbox_size = bbox_max - bbox_min;
+    let bench_res = 10usize;
+    let n = bench_res * bench_res * bench_res;
+
+    let start = Instant::now();
+    for ix in 0..bench_res {
+        for iy in 0..bench_res {
+            for iz in 0..bench_res {
+                let point = Vector3::new(
+                    bbox_min.x + (ix as f64 / bench_res as f64) * bbox_size.x,
+                    bbox_min.y + (iy as f64 / bench_res as f64) * bbox_size.y,
+                    bbox_min.z + (iz as f64 / bench_res as f64) * bbox_size.z,
+                );
+                std::hint::black_box(shape.evaluate(point));
+            }
+        }
+    }
+    let elapsed = start.elapsed().as_secs_f64();
+
+    if elapsed < 1e-9 {
+        return 120;
+    }
+
+    let evals_per_sec = n as f64 / elapsed;
+
+    // Marching cubes evaluates ~(res+1)³ grid points plus ~6 extra evaluations
+    // per surface cell for central difference normals. Approximate total as
+    // 1.5 × resolution³.
+    let budget = evals_per_sec * target_seconds;
+    let resolution = (budget / 1.5).cbrt() as usize;
+
+    resolution.clamp(48, 160)
+}
+
 pub fn generate_eigenform(order: u8) -> EigenformResult {
     match order {
         0 => {
             let shape = order0(Sphere::new(Vector3::zeros(), 10.0));
-            let mesh = extract_mesh(
-                &shape,
-                Vector3::new(-12.0, -12.0, -12.0),
-                Vector3::new(12.0, 12.0, 12.0),
-                48,
-            );
-            EigenformResult { name: "Sphere (Order 0)".into(), order: 0, mesh }
+            let bbox_min = Vector3::new(-12.0, -12.0, -12.0);
+            let bbox_max = Vector3::new(12.0, 12.0, 12.0);
+            let res = auto_resolution(&shape, bbox_min, bbox_max, 5.0);
+            let mesh = extract_mesh(&shape, bbox_min, bbox_max, res);
+            EigenformResult {
+                name: format!("Sphere (Order 0) [{}³]", res),
+                order: 0,
+                mesh,
+            }
         }
         1 => {
             let path = LinePath::new(Vector3::zeros(), Vector3::new(0.0, 0.0, 30.0));
-            // Scale clamps at 0.01 to avoid a degenerate tip singularity
-            let shape = order1(path, 12.0, |t| (1.0 - t).max(0.01), 64);
-            let mesh = extract_mesh(
-                &shape,
-                Vector3::new(-14.0, -14.0, -2.0),
-                Vector3::new(14.0, 14.0, 32.0),
-                80,
-            );
-            EigenformResult { name: "Cone (Order 1)".into(), order: 1, mesh }
+            let shape = order1(path, 12.0, |t| 1.0 - t, 64);
+            let bbox_min = Vector3::new(-14.0, -14.0, -2.0);
+            let bbox_max = Vector3::new(14.0, 14.0, 32.0);
+            let res = auto_resolution(&shape, bbox_min, bbox_max, 5.0);
+            let mesh = extract_mesh(&shape, bbox_min, bbox_max, res);
+            EigenformResult {
+                name: format!("Cone (Order 1) [{}³]", res),
+                order: 1,
+                mesh,
+            }
         }
         2 => {
             let path = HelixPath::new(15.0, 8.0, 3.0);
             let shape = order2(path, 2.5, 96);
-            let mesh = extract_mesh(
-                &shape,
-                Vector3::new(-20.0, -20.0, -4.0),
-                Vector3::new(20.0, 20.0, 28.0),
-                80,
-            );
-            EigenformResult { name: "Helix (Order 2)".into(), order: 2, mesh }
+            // Helix extent: radius 15 + tube 2.5 = 17.5 → bbox ±20.
+            // Height: pitch 8 × 3 turns = 24, tube ±2.5 → z: -4 to 28.
+            let bbox_min = Vector3::new(-20.0, -20.0, -4.0);
+            let bbox_max = Vector3::new(20.0, 20.0, 28.0);
+            let res = auto_resolution(&shape, bbox_min, bbox_max, 5.0);
+            let mesh = extract_mesh(&shape, bbox_min, bbox_max, res);
+            EigenformResult {
+                name: format!("Helix (Order 2) [{}³]", res),
+                order: 2,
+                mesh,
+            }
         }
         3 => {
             let path = SpiralPath::new(
@@ -52,22 +106,25 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
                 2.0,
             );
             let shape = order3(path, 7.0, |t| 1.0 - 0.85 * t, |t| t * std::f64::consts::PI, 96);
-            let mesh = extract_mesh(
-                &shape,
-                Vector3::new(-25.0, -25.0, -5.0),
-                Vector3::new(25.0, 25.0, 45.0),
-                80,
-            );
-            EigenformResult { name: "Horn (Order 3)".into(), order: 3, mesh }
+            // Horn extent: max at t=0 where spiral_r=20, tube_r=7 → 27.
+            // Height: 0 to 40, tube ±7 at base → z: -8 to 42.
+            // Use ±29 in x/y and -9 to 49 in z for margin.
+            let bbox_min = Vector3::new(-29.0, -29.0, -9.0);
+            let bbox_max = Vector3::new(29.0, 29.0, 49.0);
+            let res = auto_resolution(&shape, bbox_min, bbox_max, 5.0);
+            let mesh = extract_mesh(&shape, bbox_min, bbox_max, res);
+            EigenformResult {
+                name: format!("Horn (Order 3) [{}³]", res),
+                order: 3,
+                mesh,
+            }
         }
         _ => {
             let shape = order0(Sphere::new(Vector3::zeros(), 5.0));
-            let mesh = extract_mesh(
-                &shape,
-                Vector3::new(-6.0, -6.0, -6.0),
-                Vector3::new(6.0, 6.0, 6.0),
-                32,
-            );
+            let bbox_min = Vector3::new(-6.0, -6.0, -6.0);
+            let bbox_max = Vector3::new(6.0, 6.0, 6.0);
+            let res = auto_resolution(&shape, bbox_min, bbox_max, 5.0);
+            let mesh = extract_mesh(&shape, bbox_min, bbox_max, res);
             EigenformResult { name: "Unknown".into(), order, mesh }
         }
     }
