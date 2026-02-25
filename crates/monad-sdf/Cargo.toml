@@ -1,0 +1,11 @@
+[package]
+name = "monad-sdf"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+nalgebra = "0.33"
+rayon = "1.10"
+
+[dev-dependencies]
+approx = "0.5"
