@@ -32,20 +32,22 @@ export function Viewport({ geometry }: ViewportProps) {
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
     renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.4;
     containerRef.current.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Lighting: hemisphere for soft global illumination + directional for detail
-    const hemi = new THREE.HemisphereLight(0x6688cc, 0x443355, 0.7);
+    // Lighting: hemisphere ambient + 3-point directional (key / fill / rim)
+    const hemi = new THREE.HemisphereLight(0x8899bb, 0x445566, 0.6);
     scene.add(hemi);
-    const directional = new THREE.DirectionalLight(0xffffff, 0.9);
-    directional.position.set(50, 50, 50);
-    scene.add(directional);
-    const fill = new THREE.DirectionalLight(0x8888ff, 0.5);
-    fill.position.set(-30, -20, -30);
+    const key = new THREE.DirectionalLight(0xfff0e0, 1.2);
+    key.position.set(50, 60, 40);
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0x8899cc, 0.5);
+    fill.position.set(-40, 10, -30);
     scene.add(fill);
-    const rim = new THREE.DirectionalLight(0xaaaaff, 0.3);
-    rim.position.set(0, -40, 0);
+    const rim = new THREE.DirectionalLight(0xaabbff, 0.4);
+    rim.position.set(-10, -30, 50);
     scene.add(rim);
 
     // Grid helper
@@ -116,9 +118,9 @@ export function Viewport({ geometry }: ViewportProps) {
     }
 
     const material = new THREE.MeshStandardMaterial({
-      color: 0x4a9eff,
-      metalness: 0.3,
-      roughness: 0.6,
+      color: 0x5a9eff,
+      metalness: 0.15,
+      roughness: 0.45,
       side: THREE.DoubleSide,
     });
 
