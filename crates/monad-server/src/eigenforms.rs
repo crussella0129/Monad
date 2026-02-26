@@ -93,7 +93,7 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
         }
         2 => {
             let path = HelixPath::new(15.0, 8.0, 3.0);
-            let shape = order2(path, 2.5, 96);
+            let shape = order2(path, 2.5, 256);
             let bbox_min = Vector3::new(-20.0, -20.0, -4.0);
             let bbox_max = Vector3::new(20.0, 20.0, 28.0);
             let res = auto_resolution(&shape, bbox_min, bbox_max, 8.0);
@@ -110,7 +110,7 @@ pub fn generate_eigenform(order: u8) -> EigenformResult {
                 |t| 40.0 * t,
                 2.0,
             );
-            let shape = order3(path, 7.0, |t| 1.0 - 0.85 * t, |t| t * std::f64::consts::PI, 96);
+            let shape = order3(path, 7.0, |t| 1.0 - 0.85 * t, |t| t * std::f64::consts::PI, 256);
             // Horn extent: max at t=0 where spiral_r=20, tube_r=7 → 27.
             let bbox_min = Vector3::new(-29.0, -29.0, -9.0);
             let bbox_max = Vector3::new(29.0, 29.0, 49.0);
