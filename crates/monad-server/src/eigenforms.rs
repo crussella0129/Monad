@@ -1,8 +1,8 @@
 use std::time::Instant;
-use monad_sdf::shape::{Sdf, Sphere, CappedCone};
-use monad_sdf::path::{HelixPath, SpiralPath};
-use monad_sdf::transport::{order0, order2, order3};
-use monad_sdf::mesh::{extract_mesh, TriangleMesh};
+use crusst::shape::{Sdf, Sphere, CappedCone};
+use crusst::path::{HelixPath, SpiralPath};
+use crusst::transport::{order0, order2, order3};
+use crusst::mesh::{extract_mesh, TriangleMesh};
 use nalgebra::Vector3;
 
 pub struct EigenformResult {
