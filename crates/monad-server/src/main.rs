@@ -1,5 +1,4 @@
 mod ws;
-mod eigenforms;
 
 use axum::{routing::get, Router};
 use tower_http::cors::CorsLayer;
