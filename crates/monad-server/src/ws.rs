@@ -19,8 +19,14 @@ async fn handle_socket(mut socket: WebSocket) {
     while let Some(Ok(msg)) = socket.recv().await {
         match msg {
             Message::Text(text) => {
-                if let Ok(cmd) = serde_json::from_str::<WsCommand>(&text) {
-                    match cmd.action.as_str() {
+                match serde_json::from_str::<WsCommand>(&text) {
+                    Ok(cmd) => match cmd.action.as_str() {
+                        "ping" => {
+                            let resp = serde_json::json!({"status": "ok"});
+                            if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        }
                         "eigenform" => {
                             let order = cmd.order.unwrap_or(0);
                             let result = tokio::task::spawn_blocking(move || {
@@ -44,7 +50,18 @@ async fn handle_socket(mut socket: WebSocket) {
                                 break;
                             }
                         }
-                        _ => {}
+                        other => {
+                            let resp = serde_json::json!({"error": format!("Unknown action: {}", other)});
+                            if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    },
+                    Err(e) => {
+                        let resp = serde_json::json!({"error": format!("Invalid command: {}", e)});
+                        if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            break;
+                        }
                     }
                 }
             }
