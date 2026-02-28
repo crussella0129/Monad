@@ -438,11 +438,14 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "crusst",
+ "http-body-util",
+ "hyper",
  "nalgebra",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "tower",
  "tower-http",
 ]
 

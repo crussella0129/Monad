@@ -3,7 +3,7 @@ use axum::{
     response::IntoResponse,
 };
 use serde::Deserialize;
-use monad_server::eigenforms::generate_eigenform;
+use crate::eigenforms::generate_eigenform;
 
 #[derive(Deserialize)]
 struct WsCommand {
