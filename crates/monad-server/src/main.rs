@@ -8,6 +8,7 @@ async fn main() {
     let app = Router::new()
         .route("/ws", get(ws::ws_handler))
         .route("/health", get(|| async { "ok" }))
+        .route("/export/{order}/{format}", get(monad_server::export::export_handler))
         .layer(CorsLayer::permissive());
 
     let addr = "0.0.0.0:3001";
