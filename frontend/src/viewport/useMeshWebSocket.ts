@@ -3,15 +3,24 @@ import * as THREE from 'three';
 
 interface MeshMetadata {
   name: string;
-  order: number;
+  order?: number;
+  id?: string;
   vertices: number;
   triangles: number;
+}
+
+interface GalleryEntry {
+  id: string;
+  category: string;
+  name: string;
+  description: string;
 }
 
 export function useMeshWebSocket(url: string) {
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [metadata, setMetadata] = useState<MeshMetadata | null>(null);
   const [connected, setConnected] = useState(false);
+  const [galleryEntries, setGalleryEntries] = useState<GalleryEntry[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -19,11 +28,16 @@ export function useMeshWebSocket(url: string) {
     ws.binaryType = 'arraybuffer';
     wsRef.current = ws;
 
-    ws.onopen = () => setConnected(true);
+    ws.onopen = () => {
+      setConnected(true);
+      // Auto-fetch gallery list on connect
+      ws.send(JSON.stringify({ action: 'gallery_list' }));
+    };
     ws.onclose = () => setConnected(false);
 
     ws.onmessage = (event: MessageEvent) => {
       if (event.data instanceof ArrayBuffer) {
+        // Binary mesh data — parse vertices, normals, indices
         const view = new DataView(event.data);
         let offset = 0;
 
@@ -59,7 +73,15 @@ export function useMeshWebSocket(url: string) {
         setGeometry(geo);
       } else if (typeof event.data === 'string') {
         try {
-          setMetadata(JSON.parse(event.data) as MeshMetadata);
+          const parsed = JSON.parse(event.data);
+          if (Array.isArray(parsed)) {
+            // Gallery entries list
+            setGalleryEntries(parsed as GalleryEntry[]);
+          } else if (parsed.name && parsed.vertices !== undefined) {
+            // Mesh metadata (eigenform or gallery)
+            setMetadata(parsed as MeshMetadata);
+          }
+          // Ignore error messages and other JSON silently
         } catch {
           // ignore malformed JSON
         }
@@ -75,5 +97,11 @@ export function useMeshWebSocket(url: string) {
     }
   }, []);
 
-  return { geometry, metadata, connected, requestEigenform };
+  const requestGalleryMesh = useCallback((id: string) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: 'gallery_mesh', id }));
+    }
+  }, []);
+
+  return { geometry, metadata, connected, galleryEntries, requestEigenform, requestGalleryMesh };
 }
