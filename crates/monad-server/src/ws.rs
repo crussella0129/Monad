@@ -4,11 +4,13 @@ use axum::{
 };
 use serde::Deserialize;
 use crate::eigenforms::generate_eigenform;
+use crate::gallery;
 
 #[derive(Deserialize)]
 struct WsCommand {
     action: String,
     order: Option<u8>,
+    id: Option<String>,
 }
 
 pub async fn ws_handler(ws: WebSocketUpgrade) -> impl IntoResponse {
@@ -48,6 +50,48 @@ async fn handle_socket(mut socket: WebSocket) {
                             });
                             if socket.send(Message::Text(meta.to_string().into())).await.is_err() {
                                 break;
+                            }
+                        }
+                        "gallery_list" => {
+                            let entries = gallery::gallery_entries();
+                            let resp = serde_json::json!(entries);
+                            if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        }
+                        "gallery_mesh" => {
+                            let id = cmd.id.unwrap_or_default();
+                            let id_for_error = id.clone();
+                            let result = tokio::task::spawn_blocking(move || {
+                                gallery::generate_gallery_mesh(&id)
+                            })
+                            .await
+                            .unwrap();
+
+                            match result {
+                                Some(gallery_result) => {
+                                    let binary = gallery_result.mesh.to_binary();
+                                    if socket.send(Message::Binary(binary.into())).await.is_err() {
+                                        break;
+                                    }
+
+                                    let meta = serde_json::json!({
+                                        "id": gallery_result.entry.id,
+                                        "name": gallery_result.entry.name,
+                                        "category": gallery_result.entry.category,
+                                        "vertices": gallery_result.mesh.vertices.len(),
+                                        "triangles": gallery_result.mesh.indices.len() / 3,
+                                    });
+                                    if socket.send(Message::Text(meta.to_string().into())).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                None => {
+                                    let resp = serde_json::json!({"error": format!("Unknown gallery id: {}", id_for_error)});
+                                    if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                                        break;
+                                    }
+                                }
                             }
                         }
                         other => {
