@@ -1,15 +1,18 @@
 import { useRef, useEffect } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 interface ViewportProps {
   geometry: THREE.BufferGeometry | null;
+  wireframe?: boolean;
 }
 
-export function Viewport({ geometry }: ViewportProps) {
+export function Viewport({ geometry, wireframe = false }: ViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
   const meshRef = useRef<THREE.Mesh | null>(null);
 
   useEffect(() => {
@@ -26,7 +29,6 @@ export function Viewport({ geometry }: ViewportProps) {
       1000
     );
     camera.position.set(40, 30, 40);
-    camera.lookAt(0, 10, 0);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -37,7 +39,15 @@ export function Viewport({ geometry }: ViewportProps) {
     containerRef.current.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Lighting: hemisphere ambient + 3-point directional (key / fill / rim)
+    // OrbitControls: orbit (left-drag), zoom (scroll), pan (right-drag)
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 10, 0);
+    controls.update();
+    controlsRef.current = controls;
+
+    // Lighting: hemisphere ambient + 3-point directional
     const hemi = new THREE.HemisphereLight(0x8899bb, 0x445566, 0.6);
     scene.add(hemi);
     const key = new THREE.DirectionalLight(0xfff0e0, 1.2);
@@ -54,39 +64,10 @@ export function Viewport({ geometry }: ViewportProps) {
     const grid = new THREE.GridHelper(100, 20, 0x333355, 0x222244);
     scene.add(grid);
 
-    // Simple orbit mouse control
-    let isDragging = false;
-    let prevX = 0, prevY = 0;
-    let rotX = 0.5, rotY = 0.3;
-    const radius = 60;
-
-    const updateCamera = () => {
-      camera.position.x = radius * Math.sin(rotX) * Math.cos(rotY);
-      camera.position.y = radius * Math.sin(rotY) + 10;
-      camera.position.z = radius * Math.cos(rotX) * Math.cos(rotY);
-      camera.lookAt(0, 10, 0);
-    };
-    updateCamera();
-
-    const onMouseDown = (e: MouseEvent) => { isDragging = true; prevX = e.clientX; prevY = e.clientY; };
-    const onMouseUp = () => { isDragging = false; };
-    const onMouseMove = (e: MouseEvent) => {
-      if (!isDragging) return;
-      rotX += (e.clientX - prevX) * 0.01;
-      rotY += (e.clientY - prevY) * 0.01;
-      rotY = Math.max(-1.2, Math.min(1.2, rotY));
-      prevX = e.clientX;
-      prevY = e.clientY;
-      updateCamera();
-    };
-
-    renderer.domElement.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('mousemove', onMouseMove);
-
     let animId: number;
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      controls.update();
       renderer.render(scene, camera);
     };
     animate();
@@ -101,16 +82,16 @@ export function Viewport({ geometry }: ViewportProps) {
 
     return () => {
       cancelAnimationFrame(animId);
+      controls.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('mousemove', onMouseMove);
     };
   }, []);
 
+  // Update mesh and auto-center camera
   useEffect(() => {
-    if (!sceneRef.current || !geometry) return;
+    if (!sceneRef.current || !cameraRef.current || !controlsRef.current || !geometry) return;
 
     if (meshRef.current) {
       sceneRef.current.remove(meshRef.current);
@@ -127,7 +108,34 @@ export function Viewport({ geometry }: ViewportProps) {
     const mesh = new THREE.Mesh(geometry, material);
     sceneRef.current.add(mesh);
     meshRef.current = mesh;
+
+    // Auto-center camera on mesh bounding box
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    if (box) {
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const distance = maxDim * 1.8;
+
+      controlsRef.current.target.copy(center);
+      cameraRef.current.position.set(
+        center.x + distance * 0.6,
+        center.y + distance * 0.4,
+        center.z + distance * 0.6
+      );
+      controlsRef.current.update();
+    }
   }, [geometry]);
+
+  // Wireframe toggle
+  useEffect(() => {
+    if (meshRef.current) {
+      (meshRef.current.material as THREE.MeshStandardMaterial).wireframe = wireframe;
+    }
+  }, [wireframe]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;
 }
