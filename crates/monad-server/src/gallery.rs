@@ -207,12 +207,12 @@ pub fn gallery_entries() -> Vec<GalleryEntry> {
 // Mesh generation settings
 // ---------------------------------------------------------------------------
 
-/// Fast settings for gallery meshes — good enough for preview.
+/// Fast settings for gallery meshes — optimized for interactive preview.
 fn gallery_mesh_settings() -> MeshSettings {
     MeshSettings {
-        max_depth: 7,
-        min_depth: 4,
-        edge_tolerance: 1e-5,
+        max_depth: 6,
+        min_depth: 3,
+        edge_tolerance: 1e-4,
     }
 }
 

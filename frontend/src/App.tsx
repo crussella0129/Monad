@@ -44,13 +44,31 @@ function App() {
     setTimeout(() => setLoading(false), 0);
   }
 
-  const handleExport = (format: string) => {
-    if (activeItem?.type === 'eigenform') {
-      window.open(`http://localhost:3001/export/${activeItem.order}/${format}`, '_blank');
+  const [exporting, setExporting] = useState<string | null>(null);
+
+  const handleExport = async (format: string) => {
+    if (activeItem?.type !== 'eigenform') return;
+    setExporting(format);
+    try {
+      const resp = await fetch(`http://localhost:3001/export/${activeItem.order}/${format}`);
+      if (!resp.ok) throw new Error(`Export failed: ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${metadata?.name ?? 'shape'}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Export failed:', err);
+    } finally {
+      setExporting(null);
     }
   };
 
-  const canExport = activeItem?.type === 'eigenform' && !loading && metadata !== null;
+  const canExport = activeItem?.type === 'eigenform' && !loading && !exporting && metadata !== null;
 
   // Group gallery entries by category
   const grouped = CATEGORY_ORDER.map(cat => ({
@@ -163,11 +181,11 @@ function App() {
                 onClick={() => handleExport(format.toLowerCase())}
                 disabled={!canExport}
                 style={{
-                  ...buttonStyle(false, !canExport),
+                  ...buttonStyle(exporting === format.toLowerCase(), !canExport),
                   textAlign: 'center',
                 }}
               >
-                {format}
+                {exporting === format.toLowerCase() ? `${format}...` : format}
               </button>
             ))}
             {activeItem?.type === 'gallery' && !loading && metadata && (
