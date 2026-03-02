@@ -154,7 +154,7 @@ checksum = "d0a5c400df2834b80a4c3327b3aad3a4c4cd4de0629063962b03235697506a28"
 [[package]]
 name = "crusst"
 version = "0.1.0"
-source = "git+https://github.com/crussella0129/crusst.git?branch=v1.4#401ba28953918d19ddd7052e526b625002224fb9"
+source = "git+https://github.com/crussella0129/crusst.git?branch=v1.5#22da6480c75c6128e62dde79abcc1d27b91fe631"
 dependencies = [
  "nalgebra",
  "rayon",

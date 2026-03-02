@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-crusst = { git = "https://github.com/crussella0129/crusst.git", branch = "v1.4" }
+crusst = { git = "https://github.com/crussella0129/crusst.git", branch = "v1.5" }
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
