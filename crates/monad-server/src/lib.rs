@@ -11,6 +11,10 @@ pub fn create_app() -> Router {
         .route("/ws", get(ws::ws_handler))
         .route("/health", get(|| async { "ok" }))
         .route("/export/{order}/{format}", get(export::export_handler))
+        .route(
+            "/export/gallery/{id}/{format}",
+            get(export::gallery_export_handler),
+        )
         .route("/gallery", get(gallery_list_handler))
         .layer(CorsLayer::permissive())
 }

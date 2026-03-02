@@ -8,13 +8,13 @@ type ActiveItem =
   | null;
 
 const CATEGORY_LABELS: Record<string, string> = {
-  Primitive: 'PRIMITIVES',
-  Csg: 'CSG OPERATIONS',
-  Blend: 'BLEND PROFILES',
-  Showcase: 'SHOWCASE',
+  primitive: 'PRIMITIVES',
+  profile: 'PROFILES',
+  transform: 'TRANSFORMS',
+  showcase: 'SHOWCASE',
 };
 
-const CATEGORY_ORDER = ['Primitive', 'Csg', 'Blend', 'Showcase'];
+const CATEGORY_ORDER = ['primitive', 'profile', 'transform', 'showcase'];
 
 function App() {
   const { geometry, metadata, connected, galleryEntries, requestEigenform, requestGalleryMesh } =
@@ -47,20 +47,27 @@ function App() {
   const [exporting, setExporting] = useState<string | null>(null);
 
   const handleExport = async (format: string) => {
-    if (activeItem?.type !== 'eigenform') return;
+    if (!activeItem || loading || !metadata) return;
+
     setExporting(format);
     try {
-      const resp = await fetch(`http://localhost:3001/export/${activeItem.order}/${format}`);
+      let url: string;
+      if (activeItem.type === 'eigenform') {
+        url = `http://localhost:3001/export/${activeItem.order}/${format}`;
+      } else {
+        url = `http://localhost:3001/export/gallery/${activeItem.id}/${format}`;
+      }
+      const resp = await fetch(url);
       if (!resp.ok) throw new Error(`Export failed: ${resp.status}`);
       const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
+      a.href = blobUrl;
       a.download = `${metadata?.name ?? 'shape'}.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(blobUrl);
     } catch (err) {
       console.error('Export failed:', err);
     } finally {
@@ -68,7 +75,7 @@ function App() {
     }
   };
 
-  const canExport = activeItem?.type === 'eigenform' && !loading && !exporting && metadata !== null;
+  const canExport = activeItem !== null && !loading && !exporting && metadata !== null;
 
   // Group gallery entries by category
   const grouped = CATEGORY_ORDER.map(cat => ({
@@ -114,7 +121,17 @@ function App() {
         )}
         {!loading && metadata && (
           <span style={{ fontSize: '12px', color: '#888' }}>
-            {metadata.name} | {metadata.vertices} vertices | {metadata.triangles} triangles
+            {metadata.name} | {metadata.vertices} verts | {metadata.triangles} tris
+            {metadata.topology && (
+              <>
+                {' | '}
+                <span style={{ color: metadata.topology.valid ? '#4a9' : '#a44' }}>
+                  {metadata.topology.valid ? 'Valid' : 'Invalid'}
+                </span>
+                {metadata.topology.genus !== null && ` g=${metadata.topology.genus}`}
+                {` | ${metadata.topology.faces} faces`}
+              </>
+            )}
           </span>
         )}
       </div>
@@ -137,8 +154,8 @@ function App() {
             {[
               { order: 0, name: 'Sphere', label: 'Order 0 — Primitive' },
               { order: 1, name: 'Cone', label: 'Order 1 — Rigid Transport' },
-              { order: 2, name: 'Helix', label: 'Order 2 — Frame Transport' },
-              { order: 3, name: 'Horn', label: 'Order 3 — Section Evolution' },
+              { order: 2, name: 'Torus (placeholder)', label: 'Order 2 — Frame Transport' },
+              { order: 3, name: 'Frustum (placeholder)', label: 'Order 3 — Section Evolution' },
             ].map(({ order, name, label }) => (
               <button
                 key={order}
@@ -175,7 +192,7 @@ function App() {
           {/* Export */}
           <div>
             <h3 style={{ margin: '0 0 8px', fontSize: '11px', color: '#888', letterSpacing: '1px' }}>EXPORT</h3>
-            {['STL', 'OBJ', 'STEP'].map(format => (
+            {['STL', 'OBJ', 'STEP', '3MF'].map(format => (
               <button
                 key={format}
                 onClick={() => handleExport(format.toLowerCase())}
@@ -188,11 +205,6 @@ function App() {
                 {exporting === format.toLowerCase() ? `${format}...` : format}
               </button>
             ))}
-            {activeItem?.type === 'gallery' && !loading && metadata && (
-              <span style={{ fontSize: '10px', color: '#666', display: 'block', marginTop: '4px' }}>
-                Export available for eigenforms
-              </span>
-            )}
           </div>
 
           {/* View controls */}

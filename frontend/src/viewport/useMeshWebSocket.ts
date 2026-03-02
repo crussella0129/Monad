@@ -1,12 +1,20 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import * as THREE from 'three';
 
+interface TopologyInfo {
+  valid: boolean;
+  euler: number;
+  genus: number | null;
+  faces: number;
+}
+
 interface MeshMetadata {
   name: string;
   order?: number;
   id?: string;
   vertices: number;
   triangles: number;
+  topology?: TopologyInfo;
 }
 
 interface GalleryEntry {

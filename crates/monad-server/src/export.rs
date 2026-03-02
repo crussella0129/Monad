@@ -1,106 +1,155 @@
-use std::path::Path as FilePath;
-
 use axum::{
     extract::Path,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
 };
-use crusst::mesh::TriangleMesh;
+use crusst::builder::Shape;
+use crusst::types::TessSettings;
 
 use crate::eigenforms::generate_eigenform;
+use crate::gallery;
 
-/// Supported export format definition.
-/// Add new formats here as Crusst gains support (e.g. IGES, DXF).
-struct ExportFormat {
+enum FormatKind {
+    Stl,
+    Obj,
+    Step,
+    ThreeMf,
+}
+
+struct FormatInfo {
+    kind: FormatKind,
     extension: &'static str,
     content_type: &'static str,
-    write_fn: fn(&TriangleMesh, &FilePath) -> std::io::Result<()>,
 }
 
-/// Registry of all supported export formats.
-/// To add a new format: add an entry here and the corresponding Crusst function.
-const FORMATS: &[ExportFormat] = &[
-    ExportFormat {
-        extension: "stl",
-        content_type: "application/octet-stream",
-        write_fn: crusst::export::write_stl,
-    },
-    ExportFormat {
-        extension: "obj",
-        content_type: "text/plain",
-        write_fn: crusst::obj_export::write_obj,
-    },
-    ExportFormat {
-        extension: "step",
-        content_type: "application/step",
-        write_fn: crusst::step_export::write_step,
-    },
-];
-
-/// Aliases that map to a canonical format (e.g. "stp" -> "step").
-const FORMAT_ALIASES: &[(&str, &str)] = &[
-    ("stp", "step"),
-];
-
-fn resolve_format(name: &str) -> Option<&'static ExportFormat> {
-    let canonical = FORMAT_ALIASES
-        .iter()
-        .find(|(alias, _)| *alias == name)
-        .map(|(_, target)| *target)
-        .unwrap_or(name);
-
-    FORMATS.iter().find(|f| f.extension == canonical)
+fn parse_format(name: &str) -> Option<FormatInfo> {
+    let lower = name.to_lowercase();
+    let canonical = match lower.as_str() {
+        "stp" => "step",
+        other => other,
+    };
+    match canonical {
+        "stl" => Some(FormatInfo {
+            kind: FormatKind::Stl,
+            extension: "stl",
+            content_type: "application/octet-stream",
+        }),
+        "obj" => Some(FormatInfo {
+            kind: FormatKind::Obj,
+            extension: "obj",
+            content_type: "text/plain",
+        }),
+        "step" => Some(FormatInfo {
+            kind: FormatKind::Step,
+            extension: "step",
+            content_type: "application/step",
+        }),
+        "3mf" => Some(FormatInfo {
+            kind: FormatKind::ThreeMf,
+            extension: "3mf",
+            content_type: "application/octet-stream",
+        }),
+        _ => None,
+    }
 }
 
-/// Returns the list of supported format names (for error messages and API discovery).
 pub fn supported_formats() -> Vec<&'static str> {
-    FORMATS.iter().map(|f| f.extension).collect()
+    vec!["stl", "obj", "step", "3mf"]
+}
+
+fn write_to_bytes(shape: &Shape, kind: &FormatKind) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    let settings = TessSettings::default();
+    match kind {
+        FormatKind::Stl => shape.write_stl(&settings, &mut buf)?,
+        FormatKind::Obj => shape.write_obj(&settings, &mut buf)?,
+        FormatKind::Step => shape.write_step(&mut buf)?,
+        FormatKind::ThreeMf => shape.write_3mf(&settings, &mut buf)?,
+    }
+    Ok(buf)
+}
+
+fn build_response(bytes: Vec<u8>, name: &str, extension: &str, content_type: &str) -> Response {
+    let filename = format!(
+        "{}.{}",
+        name.replace(' ', "_").replace(['(', ')', '[', ']'], ""),
+        extension
+    );
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 pub async fn export_handler(Path((order, format)): Path<(u8, String)>) -> Response {
-    let format_key = format.to_lowercase();
-
-    let Some(fmt) = resolve_format(&format_key) else {
+    let Some(fmt) = parse_format(&format) else {
         let supported = supported_formats().join(", ");
         return (
             StatusCode::NOT_FOUND,
-            format!("Unsupported format '{format_key}'. Supported: {supported}"),
-        ).into_response();
+            format!("Unsupported format '{format}'. Supported: {supported}"),
+        )
+            .into_response();
     };
-
-    let extension = fmt.extension;
-    let content_type = fmt.content_type;
-    let write_fn = fmt.write_fn;
 
     let result = tokio::task::spawn_blocking(move || {
         let eigenform = generate_eigenform(order);
-        let tmp_dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let file_path = tmp_dir.path().join(format!("eigenform.{extension}"));
-
-        (write_fn)(&eigenform.mesh, &file_path).map_err(|e| e.to_string())?;
-
-        let bytes = std::fs::read(&file_path).map_err(|e| e.to_string())?;
-        Ok::<(Vec<u8>, String), String>((bytes, eigenform.name))
+        let bytes = write_to_bytes(&eigenform.shape, &fmt.kind).map_err(|e| e.to_string())?;
+        Ok::<(Vec<u8>, String, &str, &str), String>((
+            bytes,
+            eigenform.name,
+            fmt.extension,
+            fmt.content_type,
+        ))
     })
     .await;
 
     match result {
-        Ok(Ok((bytes, name))) => {
-            let filename = format!(
-                "{}.{}",
-                name.replace(' ', "_").replace(['(', ')', '[', ']'], ""),
-                extension
-            );
-            (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, content_type.to_string()),
-                    (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
-                ],
-                bytes,
-            ).into_response()
+        Ok(Ok((bytes, name, ext, ct))) => build_response(bytes, &name, ext, ct),
+        Ok(Err(e)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Export failed: {e}")).into_response()
         }
-        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Export failed: {e}")).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Task failed: {e}")).into_response(),
+        Err(e) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Task failed: {e}")).into_response()
+        }
+    }
+}
+
+pub async fn gallery_export_handler(Path((id, format)): Path<(String, String)>) -> Response {
+    let Some(fmt) = parse_format(&format) else {
+        let supported = supported_formats().join(", ");
+        return (
+            StatusCode::NOT_FOUND,
+            format!("Unsupported format '{format}'. Supported: {supported}"),
+        )
+            .into_response();
+    };
+
+    let result = tokio::task::spawn_blocking(move || {
+        let shape = gallery::build_shape(&id)
+            .ok_or_else(|| format!("Unknown gallery id: {id}"))?;
+        let bytes = write_to_bytes(&shape, &fmt.kind).map_err(|e| e.to_string())?;
+        Ok::<(Vec<u8>, String, &str, &str), String>((
+            bytes,
+            id,
+            fmt.extension,
+            fmt.content_type,
+        ))
+    })
+    .await;
+
+    match result {
+        Ok(Ok((bytes, name, ext, ct))) => build_response(bytes, &name, ext, ct),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(e) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Task failed: {e}")).into_response()
+        }
     }
 }

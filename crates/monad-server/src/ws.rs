@@ -3,6 +3,7 @@ use axum::{
     response::IntoResponse,
 };
 use serde::Deserialize;
+
 use crate::eigenforms::generate_eigenform;
 use crate::gallery;
 
@@ -25,7 +26,11 @@ async fn handle_socket(mut socket: WebSocket) {
                     Ok(cmd) => match cmd.action.as_str() {
                         "ping" => {
                             let resp = serde_json::json!({"status": "ok"});
-                            if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            if socket
+                                .send(Message::Text(resp.to_string().into()))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
@@ -42,20 +47,38 @@ async fn handle_socket(mut socket: WebSocket) {
                                 break;
                             }
 
+                            let validation = result.shape.validate();
+                            let face_count =
+                                result.shape.store.solid_face_count(result.shape.solid);
+
                             let meta = serde_json::json!({
                                 "name": result.name,
                                 "order": result.order,
                                 "vertices": result.mesh.vertices.len(),
                                 "triangles": result.mesh.indices.len() / 3,
+                                "topology": {
+                                    "valid": validation.valid,
+                                    "euler": validation.euler,
+                                    "genus": validation.genus,
+                                    "faces": face_count,
+                                },
                             });
-                            if socket.send(Message::Text(meta.to_string().into())).await.is_err() {
+                            if socket
+                                .send(Message::Text(meta.to_string().into()))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
                         "gallery_list" => {
                             let entries = gallery::gallery_entries();
                             let resp = serde_json::json!(entries);
-                            if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            if socket
+                                .send(Message::Text(resp.to_string().into()))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
@@ -71,9 +94,19 @@ async fn handle_socket(mut socket: WebSocket) {
                             match result {
                                 Some(gallery_result) => {
                                     let binary = gallery_result.mesh.to_binary();
-                                    if socket.send(Message::Binary(binary.into())).await.is_err() {
+                                    if socket
+                                        .send(Message::Binary(binary.into()))
+                                        .await
+                                        .is_err()
+                                    {
                                         break;
                                     }
+
+                                    let validation = gallery_result.shape.validate();
+                                    let face_count = gallery_result
+                                        .shape
+                                        .store
+                                        .solid_face_count(gallery_result.shape.solid);
 
                                     let meta = serde_json::json!({
                                         "id": gallery_result.entry.id,
@@ -81,29 +114,57 @@ async fn handle_socket(mut socket: WebSocket) {
                                         "category": gallery_result.entry.category,
                                         "vertices": gallery_result.mesh.vertices.len(),
                                         "triangles": gallery_result.mesh.indices.len() / 3,
+                                        "topology": {
+                                            "valid": validation.valid,
+                                            "euler": validation.euler,
+                                            "genus": validation.genus,
+                                            "faces": face_count,
+                                        },
                                     });
-                                    if socket.send(Message::Text(meta.to_string().into())).await.is_err() {
+                                    if socket
+                                        .send(Message::Text(meta.to_string().into()))
+                                        .await
+                                        .is_err()
+                                    {
                                         break;
                                     }
                                 }
                                 None => {
-                                    let resp = serde_json::json!({"error": format!("Unknown gallery id: {}", id_for_error)});
-                                    if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                                    let resp = serde_json::json!({
+                                        "error": format!("Unknown gallery id: {}", id_for_error)
+                                    });
+                                    if socket
+                                        .send(Message::Text(resp.to_string().into()))
+                                        .await
+                                        .is_err()
+                                    {
                                         break;
                                     }
                                 }
                             }
                         }
                         other => {
-                            let resp = serde_json::json!({"error": format!("Unknown action: {}", other)});
-                            if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            let resp = serde_json::json!({
+                                "error": format!("Unknown action: {}", other)
+                            });
+                            if socket
+                                .send(Message::Text(resp.to_string().into()))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
                     },
                     Err(e) => {
-                        let resp = serde_json::json!({"error": format!("Invalid command: {}", e)});
-                        if socket.send(Message::Text(resp.to_string().into())).await.is_err() {
+                        let resp = serde_json::json!({
+                            "error": format!("Invalid command: {}", e)
+                        });
+                        if socket
+                            .send(Message::Text(resp.to_string().into()))
+                            .await
+                            .is_err()
+                        {
                             break;
                         }
                     }

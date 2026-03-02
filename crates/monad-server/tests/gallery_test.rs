@@ -4,20 +4,56 @@ use monad_server::gallery::{gallery_entries, generate_gallery_mesh, Category};
 fn gallery_has_entries_in_all_categories() {
     let entries = gallery_entries();
     assert!(entries.iter().any(|e| e.category == Category::Primitive));
-    assert!(entries.iter().any(|e| e.category == Category::Csg));
-    assert!(entries.iter().any(|e| e.category == Category::Blend));
+    assert!(entries.iter().any(|e| e.category == Category::Profile));
+    assert!(entries.iter().any(|e| e.category == Category::Transform));
     assert!(entries.iter().any(|e| e.category == Category::Showcase));
 }
 
 #[test]
 fn gallery_entry_count() {
     let entries = gallery_entries();
-    // At least 25 entries across all categories
     assert!(
-        entries.len() >= 25,
-        "Expected at least 25 gallery entries, got {}",
+        entries.len() >= 17,
+        "Expected at least 17 gallery entries, got {}",
         entries.len()
     );
+}
+
+#[test]
+fn all_entries_produce_nonempty_mesh() {
+    let entries = gallery_entries();
+    for entry in &entries {
+        let result = generate_gallery_mesh(entry.id)
+            .unwrap_or_else(|| panic!("Gallery entry '{}' should produce a result", entry.id));
+        let tri_count = result.mesh.indices.len() / 3;
+        assert!(
+            tri_count > 0,
+            "Entry '{}' should have >0 triangles, got {tri_count}",
+            entry.id,
+        );
+    }
+}
+
+#[test]
+fn primitive_shapes_have_valid_topology() {
+    let entries = gallery_entries();
+    let primitives: Vec<_> = entries
+        .iter()
+        .filter(|e| e.category == Category::Primitive)
+        .collect();
+    assert!(!primitives.is_empty());
+
+    for entry in primitives {
+        let result = generate_gallery_mesh(entry.id)
+            .unwrap_or_else(|| panic!("Primitive '{}' should produce a result", entry.id));
+        let validation = result.shape.validate();
+        assert!(
+            validation.valid,
+            "Primitive '{}' should have valid topology: {:?}",
+            entry.id,
+            validation.errors,
+        );
+    }
 }
 
 #[test]
@@ -27,50 +63,6 @@ fn gallery_ids_are_unique() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), entries.len(), "Gallery entry IDs must be unique");
-}
-
-#[test]
-fn primitive_sphere_generates_mesh() {
-    let result = generate_gallery_mesh("primitive-sphere").expect("sphere should exist");
-    assert_eq!(result.entry.category, Category::Primitive);
-    let tri_count = result.mesh.indices.len() / 3;
-    assert!(
-        tri_count > 50,
-        "Sphere should have >50 triangles, got {tri_count}"
-    );
-}
-
-#[test]
-fn csg_smooth_union_generates_mesh() {
-    let result = generate_gallery_mesh("csg-smooth-union").expect("smooth union should exist");
-    assert_eq!(result.entry.category, Category::Csg);
-    let tri_count = result.mesh.indices.len() / 3;
-    assert!(
-        tri_count > 50,
-        "Smooth union should have >50 triangles, got {tri_count}"
-    );
-}
-
-#[test]
-fn blend_g2_fillet_generates_mesh() {
-    let result = generate_gallery_mesh("blend-g2-fillet").expect("G2 fillet should exist");
-    assert_eq!(result.entry.category, Category::Blend);
-    let tri_count = result.mesh.indices.len() / 3;
-    assert!(
-        tri_count > 50,
-        "G2 fillet should have >50 triangles, got {tri_count}"
-    );
-}
-
-#[test]
-fn showcase_pipe_tee_generates_mesh() {
-    let result = generate_gallery_mesh("showcase-pipe-tee").expect("pipe tee should exist");
-    assert_eq!(result.entry.category, Category::Showcase);
-    let tri_count = result.mesh.indices.len() / 3;
-    assert!(
-        tri_count > 50,
-        "Pipe tee should have >50 triangles, got {tri_count}"
-    );
 }
 
 #[test]

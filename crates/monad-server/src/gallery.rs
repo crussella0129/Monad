@@ -1,30 +1,28 @@
-//! Shape Gallery — showcases the full Crusst geometry kernel.
+//! Shape Gallery — showcases the Crusst B-Rep geometry kernel.
 //!
 //! Each gallery entry produces a `Shape` via the Crusst builder API,
-//! meshes it, and returns the result for WebSocket or REST consumption.
+//! meshes it with curvature-driven adaptive tessellation, and returns
+//! the result for WebSocket or REST consumption.
 
-use crusst::blend;
 use crusst::builder::Shape;
-use crusst::feature;
-use crusst::types::{MeshSettings, TriangleMesh};
-use nalgebra::Vector3;
+use crusst::math::Point2;
+use crusst::profile::Profile;
+use crusst::types::TriangleMesh;
 use serde::Serialize;
 
 // ---------------------------------------------------------------------------
 // Data types
 // ---------------------------------------------------------------------------
 
-/// Category of a gallery entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Category {
     Primitive,
-    Csg,
-    Blend,
+    Profile,
+    Transform,
     Showcase,
 }
 
-/// Metadata for one gallery item (no mesh data — cheap to list).
 #[derive(Debug, Clone, Serialize)]
 pub struct GalleryEntry {
     pub id: &'static str,
@@ -33,25 +31,24 @@ pub struct GalleryEntry {
     pub description: &'static str,
 }
 
-/// Result of generating a gallery mesh.
 pub struct GalleryResult {
     pub entry: GalleryEntry,
     pub mesh: TriangleMesh,
+    pub shape: Shape,
 }
 
 // ---------------------------------------------------------------------------
 // Gallery catalogue
 // ---------------------------------------------------------------------------
 
-/// All gallery entries in display order.
 pub fn gallery_entries() -> Vec<GalleryEntry> {
     vec![
-        // -- Primitives -------------------------------------------------------
+        // -- Primitives (7) ---------------------------------------------------
         GalleryEntry {
             id: "primitive-sphere",
             category: Category::Primitive,
             name: "Sphere",
-            description: "Unit sphere (radius 5) centered at origin",
+            description: "Sphere (radius 10) centered at origin",
         },
         GalleryEntry {
             id: "primitive-box3",
@@ -63,378 +60,213 @@ pub fn gallery_entries() -> Vec<GalleryEntry> {
             id: "primitive-cylinder",
             category: Category::Primitive,
             name: "Cylinder",
-            description: "Capped cylinder (radius 4, height 10) along Y axis",
+            description: "Cylinder (radius 4, height 10) on Z axis",
+        },
+        GalleryEntry {
+            id: "primitive-cone",
+            category: Category::Primitive,
+            name: "Cone",
+            description: "Cone (base radius 6, height 12) on Z axis",
         },
         GalleryEntry {
             id: "primitive-torus",
             category: Category::Primitive,
             name: "Torus",
-            description: "Torus in XZ plane (major 6, minor 2)",
+            description: "Torus on Z axis (major 6, minor 2)",
+        },
+        GalleryEntry {
+            id: "primitive-wedge",
+            category: Category::Primitive,
+            name: "Wedge",
+            description: "Triangular prism (10 x 8 x 6) on Z axis",
         },
         GalleryEntry {
             id: "primitive-capsule",
             category: Category::Primitive,
             name: "Capsule",
-            description: "Sphere-swept segment (radius 3, length 10) along Y",
+            description: "Hemisphere-capped cylinder (radius 3, height 10)",
+        },
+        // -- Profile (3) ------------------------------------------------------
+        GalleryEntry {
+            id: "profile-extruded-rect",
+            category: Category::Profile,
+            name: "Extruded Rectangle",
+            description: "6x4 rectangle extruded 8 units along Z",
         },
         GalleryEntry {
-            id: "primitive-rounded-box",
-            category: Category::Primitive,
-            name: "Rounded Box",
-            description: "Box with rounded edges (half-extents 5/3/4, radius 0.8)",
+            id: "profile-extruded-polygon",
+            category: Category::Profile,
+            name: "Extruded Hexagon",
+            description: "Regular hexagon (radius 5) extruded 8 units",
         },
         GalleryEntry {
-            id: "primitive-ellipsoid",
-            category: Category::Primitive,
-            name: "Ellipsoid",
-            description: "Ellipsoid with semi-axes (6, 3, 4)",
+            id: "profile-revolved-circle",
+            category: Category::Profile,
+            name: "Revolved Ring",
+            description: "Circular cross-section revolved around Z axis",
+        },
+        // -- Transform (4) ----------------------------------------------------
+        GalleryEntry {
+            id: "transform-translated-box",
+            category: Category::Transform,
+            name: "Translated Box",
+            description: "Box translated by (10, 5, 0)",
         },
         GalleryEntry {
-            id: "primitive-rounded-cylinder",
-            category: Category::Primitive,
-            name: "Rounded Cylinder",
-            description: "Cylinder with filleted edges (radius 4, round 0.8, half-height 5)",
-        },
-        // -- CSG Operations ---------------------------------------------------
-        GalleryEntry {
-            id: "csg-union",
-            category: Category::Csg,
-            name: "Sharp Union",
-            description: "Boolean union of sphere and box — shows crisp junction",
+            id: "transform-rotated-cylinder",
+            category: Category::Transform,
+            name: "Rotated Cylinder",
+            description: "Cylinder rotated 45 degrees around X axis",
         },
         GalleryEntry {
-            id: "csg-difference",
-            category: Category::Csg,
-            name: "Sharp Difference",
-            description: "Box minus cylinder — creates a through-hole",
+            id: "transform-scaled-sphere",
+            category: Category::Transform,
+            name: "Scaled Sphere",
+            description: "Sphere uniformly scaled by 1.5x",
         },
         GalleryEntry {
-            id: "csg-intersect",
-            category: Category::Csg,
-            name: "Sharp Intersection",
-            description: "Intersection of sphere and box — lens shape",
+            id: "transform-mirrored-wedge",
+            category: Category::Transform,
+            name: "Mirrored Wedge",
+            description: "Wedge mirrored across the YZ plane",
         },
+        // -- Showcase (3) -----------------------------------------------------
         GalleryEntry {
-            id: "csg-smooth-union",
-            category: Category::Csg,
-            name: "Smooth Union",
-            description: "Two spheres blended with k=2.0 — organic junction",
-        },
-        GalleryEntry {
-            id: "csg-smooth-difference",
-            category: Category::Csg,
-            name: "Smooth Difference",
-            description: "Box with smooth cylindrical bore (k=1.5)",
-        },
-        GalleryEntry {
-            id: "csg-round-union",
-            category: Category::Csg,
-            name: "Round Union",
-            description: "Two boxes joined with circular fillet (r=1.5)",
-        },
-        GalleryEntry {
-            id: "csg-chamfer-union",
-            category: Category::Csg,
-            name: "Chamfer Union",
-            description: "Two cylinders joined with chamfered edge (k=1.0)",
-        },
-        // -- Blend Profiles ---------------------------------------------------
-        GalleryEntry {
-            id: "blend-g1-fillet",
-            category: Category::Blend,
-            name: "G1 Fillet",
-            description: "Box with G1 tangent-continuous fillet on all edges",
-        },
-        GalleryEntry {
-            id: "blend-g2-fillet",
-            category: Category::Blend,
-            name: "G2 Fillet",
-            description: "Box with G2 curvature-continuous circular arc fillet",
-        },
-        GalleryEntry {
-            id: "blend-g3-fillet",
-            category: Category::Blend,
-            name: "G3 Fillet",
-            description: "Box with G3 smoothest fillet (quintic smoothstep)",
-        },
-        GalleryEntry {
-            id: "blend-equal-chamfer",
-            category: Category::Blend,
-            name: "Equal Chamfer",
-            description: "Box with equal-distance 45-degree chamfer on all edges",
-        },
-        GalleryEntry {
-            id: "blend-parabolic-fillet",
-            category: Category::Blend,
-            name: "Parabolic Fillet",
-            description: "Box with parabolic profile fillet on all edges",
-        },
-        GalleryEntry {
-            id: "blend-cycloidal-fillet",
-            category: Category::Blend,
-            name: "Cycloidal Fillet",
-            description: "Box with cycloidal profile fillet on all edges",
-        },
-        // -- Showcase Models --------------------------------------------------
-        GalleryEntry {
-            id: "showcase-mounting-bracket",
+            id: "showcase-l-bracket",
             category: Category::Showcase,
-            name: "Mounting Bracket",
-            description: "Base plate with posts and center mounting hole",
+            name: "L-Bracket",
+            description: "L-shaped profile extruded into a structural bracket",
         },
         GalleryEntry {
-            id: "showcase-pipe-tee",
+            id: "showcase-revolved-bowl",
             category: Category::Showcase,
-            name: "Pipe Tee",
-            description: "T-junction of two cylinders with smooth blend",
+            name: "Revolved Bowl",
+            description: "Bowl cross-section revolved 360 degrees",
         },
         GalleryEntry {
-            id: "showcase-bearing-housing",
+            id: "showcase-gear-blank",
             category: Category::Showcase,
-            name: "Bearing Housing",
-            description: "Rounded housing with internal cylindrical bore",
-        },
-        GalleryEntry {
-            id: "showcase-filleted-bracket",
-            category: Category::Showcase,
-            name: "Filleted Bracket",
-            description: "L-bracket with smooth G2 fillet at the junction",
+            name: "Gear Blank",
+            description: "Short, wide cylinder ready for tooth cutting",
         },
     ]
 }
 
 // ---------------------------------------------------------------------------
-// Mesh generation settings
+// Shape builders
 // ---------------------------------------------------------------------------
 
-/// Fast settings for gallery meshes — optimized for interactive preview.
-fn gallery_mesh_settings() -> MeshSettings {
-    MeshSettings {
-        max_depth: 6,
-        min_depth: 3,
-        edge_tolerance: 1e-4,
-    }
+fn build_primitive_sphere() -> Shape { Shape::sphere(10.0) }
+fn build_primitive_box3() -> Shape { Shape::box3(5.0, 3.0, 4.0) }
+fn build_primitive_cylinder() -> Shape { Shape::cylinder(4.0, 10.0) }
+fn build_primitive_cone() -> Shape { Shape::cone(6.0, 0.0, 12.0) }
+fn build_primitive_torus() -> Shape { Shape::torus(6.0, 2.0) }
+fn build_primitive_wedge() -> Shape { Shape::wedge(10.0, 8.0, 6.0) }
+fn build_primitive_capsule() -> Shape { Shape::capsule(3.0, 10.0) }
+
+fn build_profile_extruded_rect() -> Shape {
+    Shape::extrude(&Profile::rect(6.0, 4.0), 8.0)
 }
 
-// ---------------------------------------------------------------------------
-// Shape builders — one function per entry
-// ---------------------------------------------------------------------------
-
-fn build_primitive_sphere() -> Shape {
-    Shape::sphere(5.0)
+fn build_profile_extruded_polygon() -> Shape {
+    let n = 6;
+    let r = 5.0;
+    let points: Vec<Point2> = (0..n)
+        .map(|i| {
+            let angle = 2.0 * std::f64::consts::PI * i as f64 / n as f64;
+            Point2::new(angle.cos() * r, angle.sin() * r)
+        })
+        .collect();
+    Shape::extrude(&Profile::polygon(&points), 8.0)
 }
 
-fn build_primitive_box3() -> Shape {
-    Shape::box3(5.0, 3.0, 4.0)
+fn build_profile_revolved_circle() -> Shape {
+    // Circle cross-section (radius 2) centered at radial distance 6 from Z axis
+    let n = 24;
+    let points: Vec<Point2> = (0..n)
+        .map(|i| {
+            let angle = 2.0 * std::f64::consts::PI * i as f64 / n as f64;
+            Point2::new(angle.cos() * 2.0, 6.0 + angle.sin() * 2.0)
+        })
+        .collect();
+    Shape::revolve(&Profile::polygon(&points), 2.0 * std::f64::consts::PI)
 }
 
-fn build_primitive_cylinder() -> Shape {
-    Shape::cylinder(4.0, 10.0)
+fn build_transform_translated_box() -> Shape {
+    Shape::box3(4.0, 3.0, 5.0).translate(10.0, 5.0, 0.0)
 }
 
-fn build_primitive_torus() -> Shape {
-    Shape::torus(6.0, 2.0)
+fn build_transform_rotated_cylinder() -> Shape {
+    Shape::cylinder(3.0, 12.0).rotate_x(std::f64::consts::FRAC_PI_4)
 }
 
-fn build_primitive_capsule() -> Shape {
-    Shape::capsule(
-        Vector3::new(0.0, -5.0, 0.0),
-        Vector3::new(0.0, 5.0, 0.0),
-        3.0,
-    )
+fn build_transform_scaled_sphere() -> Shape {
+    Shape::sphere(6.0).scale(1.5)
 }
 
-fn build_primitive_rounded_box() -> Shape {
-    Shape::rounded_box(5.0, 3.0, 4.0, 0.8)
+fn build_transform_mirrored_wedge() -> Shape {
+    Shape::wedge(8.0, 6.0, 5.0).mirror_x()
 }
 
-fn build_primitive_ellipsoid() -> Shape {
-    Shape::ellipsoid(6.0, 3.0, 4.0)
+fn build_showcase_l_bracket() -> Shape {
+    let points = vec![
+        Point2::new(0.0, 0.0),
+        Point2::new(10.0, 0.0),
+        Point2::new(10.0, 2.0),
+        Point2::new(2.0, 2.0),
+        Point2::new(2.0, 8.0),
+        Point2::new(0.0, 8.0),
+    ];
+    Shape::extrude(&Profile::polygon(&points), 6.0)
 }
 
-fn build_primitive_rounded_cylinder() -> Shape {
-    Shape::rounded_cylinder(4.0, 0.8, 5.0)
+fn build_showcase_revolved_bowl() -> Shape {
+    // Bowl cross-section: U-shape with thin walls
+    let points = vec![
+        Point2::new(0.0, 1.0),
+        Point2::new(0.0, 6.0),
+        Point2::new(8.0, 6.0),
+        Point2::new(8.0, 5.0),
+        Point2::new(1.0, 5.0),
+        Point2::new(1.0, 1.0),
+    ];
+    Shape::revolve(&Profile::polygon(&points), 2.0 * std::f64::consts::PI)
 }
 
-// -- CSG --
-
-fn build_csg_union() -> Shape {
-    let sphere = Shape::sphere(5.0);
-    let bx = Shape::box3(4.0, 4.0, 4.0).translate(3.0, 0.0, 0.0);
-    sphere.union(bx)
-}
-
-fn build_csg_difference() -> Shape {
-    let bx = Shape::box3(5.0, 5.0, 5.0);
-    let hole = Shape::cylinder(3.0, 15.0).translate(0.0, -2.0, 0.0);
-    bx.subtract(hole)
-}
-
-fn build_csg_intersect() -> Shape {
-    let sphere = Shape::sphere(5.0);
-    let bx = Shape::box3(4.0, 4.0, 4.0);
-    sphere.intersect(bx)
-}
-
-fn build_csg_smooth_union() -> Shape {
-    let a = Shape::sphere(5.0);
-    let b = Shape::sphere(5.0).translate(6.0, 0.0, 0.0);
-    a.smooth_union(b, 2.0)
-}
-
-fn build_csg_smooth_difference() -> Shape {
-    let bx = Shape::box3(6.0, 4.0, 6.0);
-    let bore = Shape::cylinder(3.0, 15.0).translate(0.0, -2.0, 0.0);
-    bx.smooth_subtract(bore, 1.5)
-}
-
-fn build_csg_round_union() -> Shape {
-    let a = Shape::box3(4.0, 4.0, 4.0);
-    let b = Shape::box3(4.0, 4.0, 4.0).translate(6.0, 0.0, 0.0);
-    a.round_union(b, 1.5)
-}
-
-fn build_csg_chamfer_union() -> Shape {
-    let a = Shape::cylinder(3.0, 8.0);
-    let b = Shape::cylinder(3.0, 8.0).translate(4.0, 0.0, 0.0);
-    a.chamfer_union(b, 1.0)
-}
-
-// -- Blend Profiles (all applied to the same base box shape for comparison) --
-
-fn blend_base_box() -> Shape {
-    Shape::box3(5.0, 3.0, 4.0)
-}
-
-fn blend_all_edges_target() -> Vec<crusst::feature::FeatureTarget> {
-    vec![feature::ft(0, 0).all_edges()]
-}
-
-fn build_blend_g1_fillet() -> Shape {
-    blend_base_box().fillet(blend::g1(1.2), blend_all_edges_target())
-}
-
-fn build_blend_g2_fillet() -> Shape {
-    blend_base_box().fillet(blend::g2(1.2), blend_all_edges_target())
-}
-
-fn build_blend_g3_fillet() -> Shape {
-    blend_base_box().fillet(blend::g3(1.2), blend_all_edges_target())
-}
-
-fn build_blend_equal_chamfer() -> Shape {
-    blend_base_box().chamfer(blend::equal_chamfer(1.2), blend_all_edges_target())
-}
-
-fn build_blend_parabolic_fillet() -> Shape {
-    blend_base_box().fillet(blend::parabolic(1.2), blend_all_edges_target())
-}
-
-fn build_blend_cycloidal_fillet() -> Shape {
-    blend_base_box().fillet(blend::cycloidal(1.2), blend_all_edges_target())
-}
-
-// -- Showcase Models --
-
-fn build_showcase_mounting_bracket() -> Shape {
-    // Base plate
-    let base = Shape::box3(10.0, 1.0, 8.0);
-
-    // Two mounting posts
-    let post1 = Shape::cylinder(2.0, 8.0).translate(-6.0, 1.0, 0.0);
-    let post2 = Shape::cylinder(2.0, 8.0).translate(6.0, 1.0, 0.0);
-
-    // Center mounting hole through the base
-    let hole = Shape::cylinder(3.0, 5.0).translate(0.0, -1.0, 0.0);
-
-    base.union(post1).union(post2).subtract(hole)
-}
-
-fn build_showcase_pipe_tee() -> Shape {
-    // Horizontal pipe along X
-    let horizontal = Shape::capsule(
-        Vector3::new(-10.0, 0.0, 0.0),
-        Vector3::new(10.0, 0.0, 0.0),
-        3.0,
-    );
-
-    // Vertical branch along Y
-    let vertical = Shape::capsule(
-        Vector3::new(0.0, 0.0, 0.0),
-        Vector3::new(0.0, 10.0, 0.0),
-        3.0,
-    );
-
-    // Smooth blend for organic T-junction
-    horizontal.smooth_union(vertical, 2.0)
-}
-
-fn build_showcase_bearing_housing() -> Shape {
-    // Outer housing: rounded box
-    let housing = Shape::rounded_box(8.0, 5.0, 8.0, 1.5);
-
-    // Internal bore
-    let bore = Shape::cylinder(3.5, 15.0).translate(0.0, -2.0, 0.0);
-
-    housing.subtract(bore)
-}
-
-fn build_showcase_filleted_bracket() -> Shape {
-    // Vertical plate
-    let vertical = Shape::box3(1.5, 8.0, 6.0);
-    // Horizontal plate
-    let horizontal = Shape::box3(8.0, 1.5, 6.0).translate(3.25, -6.5, 0.0);
-
-    // Join with round union for a smooth fillet at the L junction
-    vertical.round_union(horizontal, 2.0)
+fn build_showcase_gear_blank() -> Shape {
+    Shape::cylinder(8.0, 4.0)
 }
 
 // ---------------------------------------------------------------------------
 // Central dispatch
 // ---------------------------------------------------------------------------
 
-/// Build the shape for a given gallery id.
-fn build_shape(id: &str) -> Option<Shape> {
+pub fn build_shape(id: &str) -> Option<Shape> {
     Some(match id {
-        // Primitives
         "primitive-sphere" => build_primitive_sphere(),
         "primitive-box3" => build_primitive_box3(),
         "primitive-cylinder" => build_primitive_cylinder(),
+        "primitive-cone" => build_primitive_cone(),
         "primitive-torus" => build_primitive_torus(),
+        "primitive-wedge" => build_primitive_wedge(),
         "primitive-capsule" => build_primitive_capsule(),
-        "primitive-rounded-box" => build_primitive_rounded_box(),
-        "primitive-ellipsoid" => build_primitive_ellipsoid(),
-        "primitive-rounded-cylinder" => build_primitive_rounded_cylinder(),
-        // CSG
-        "csg-union" => build_csg_union(),
-        "csg-difference" => build_csg_difference(),
-        "csg-intersect" => build_csg_intersect(),
-        "csg-smooth-union" => build_csg_smooth_union(),
-        "csg-smooth-difference" => build_csg_smooth_difference(),
-        "csg-round-union" => build_csg_round_union(),
-        "csg-chamfer-union" => build_csg_chamfer_union(),
-        // Blend profiles
-        "blend-g1-fillet" => build_blend_g1_fillet(),
-        "blend-g2-fillet" => build_blend_g2_fillet(),
-        "blend-g3-fillet" => build_blend_g3_fillet(),
-        "blend-equal-chamfer" => build_blend_equal_chamfer(),
-        "blend-parabolic-fillet" => build_blend_parabolic_fillet(),
-        "blend-cycloidal-fillet" => build_blend_cycloidal_fillet(),
-        // Showcase
-        "showcase-mounting-bracket" => build_showcase_mounting_bracket(),
-        "showcase-pipe-tee" => build_showcase_pipe_tee(),
-        "showcase-bearing-housing" => build_showcase_bearing_housing(),
-        "showcase-filleted-bracket" => build_showcase_filleted_bracket(),
+        "profile-extruded-rect" => build_profile_extruded_rect(),
+        "profile-extruded-polygon" => build_profile_extruded_polygon(),
+        "profile-revolved-circle" => build_profile_revolved_circle(),
+        "transform-translated-box" => build_transform_translated_box(),
+        "transform-rotated-cylinder" => build_transform_rotated_cylinder(),
+        "transform-scaled-sphere" => build_transform_scaled_sphere(),
+        "transform-mirrored-wedge" => build_transform_mirrored_wedge(),
+        "showcase-l-bracket" => build_showcase_l_bracket(),
+        "showcase-revolved-bowl" => build_showcase_revolved_bowl(),
+        "showcase-gear-blank" => build_showcase_gear_blank(),
         _ => return None,
     })
 }
 
-/// Generate a mesh for the given gallery entry id.
-///
-/// Returns `None` if the id is not recognized.
 pub fn generate_gallery_mesh(id: &str) -> Option<GalleryResult> {
     let shape = build_shape(id)?;
-    let mesh = shape.mesh(gallery_mesh_settings());
+    let mesh = shape.auto_mesh();
     let entry = gallery_entries().into_iter().find(|e| e.id == id)?;
-    Some(GalleryResult { entry, mesh })
+    Some(GalleryResult { entry, mesh, shape })
 }

@@ -1,8 +1,8 @@
 use axum::body::Body;
 use http_body_util::BodyExt;
 use hyper::Request;
-use tower::ServiceExt;
 use monad_server::create_app;
+use tower::ServiceExt;
 
 #[tokio::test]
 async fn export_stl_returns_binary() {
@@ -51,6 +51,24 @@ async fn export_step_returns_valid() {
     let body = resp.into_body().collect().await.unwrap().to_bytes();
     let text = String::from_utf8_lossy(&body);
     assert!(text.contains("ISO-10303-21"), "STEP file should contain ISO header");
+    assert!(
+        text.contains("MANIFOLD_SOLID_BREP"),
+        "STEP should contain MANIFOLD_SOLID_BREP entity"
+    );
+}
+
+#[tokio::test]
+async fn export_3mf_returns_binary() {
+    let app = create_app();
+    let req = Request::builder()
+        .uri("/export/0/3mf")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(!body.is_empty(), "3MF file should not be empty");
 }
 
 #[tokio::test]
